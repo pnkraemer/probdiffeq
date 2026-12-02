@@ -32,6 +32,7 @@ cpu = [
 test =[
     "pytest",
     "pytest-xdist",
+    "filelock",
     "diffeqzoo",
     "diffrax",
     "equinox",
