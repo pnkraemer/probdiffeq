@@ -44,7 +44,7 @@ class SimplexTransform:
 
 
 def main(
-    t0=1e-6, t1=1e5, num_data=20, tol=1e-5, std_log=-1.0, seed=1, epochs=100
+    t0=1e-6, t1=1e5, num_data=20, tol=1e-5, std_log=-1.0, seed=1, epochs=50, lr=0.1
 ) -> None:
     """Run the script."""
 
@@ -97,21 +97,19 @@ def main(
 
     # Build a loss
     loss = loss_data_fit(solve, inputs=inputs, labels=labels)
-    value_and_grad = jax.jit(jax.value_and_grad(loss, has_aux=True))
+    value_and_grad = jax.jit(jax.value_and_grad(loss))
 
     # Initialise the optimiser
-    optim = optax.sgd(0.05)
+    optim = optax.sgd(lr)
     opt_state = optim.init(p_guess)
 
-    (value, _), grad = value_and_grad(
-        p_guess, std_log=std_log, output_scale=output_scale
-    )
+    value, grad = value_and_grad(p_guess, std_log=std_log, output_scale=output_scale)
     print("Value:", value)
     print("Gradient:", grad)
 
     for epoch in range(epochs):
         # Compute the gradient
-        (value, _), grad = value_and_grad(
+        value, grad = value_and_grad(
             p_guess, std_log=std_log, output_scale=output_scale
         )
 
@@ -170,7 +168,7 @@ def loss_data_fit(solve, *, inputs, labels):
         sol = solve(y0, save_at=inputs, output_scale=output_scale)
 
         lml = loss_lml(labels, std=std_ts, posterior=sol.solution_full.posterior)
-        return -lml, sol
+        return -lml
 
     return loss
 

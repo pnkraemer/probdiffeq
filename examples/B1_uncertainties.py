@@ -6,8 +6,6 @@ This example plots the posterior mean together with uncertainty bands
 for the state and its first few derivatives.
 """
 
-# Set up the ODE
-
 import jax
 import jax.numpy as jnp
 import matplotlib.pyplot as plt
@@ -50,16 +48,18 @@ def main():
     # Solve the ODE.
 
     ts = jnp.linspace(t0, t1, endpoint=True, num=500)
-    sol = jax.jit(solve)(iwp, save_at=ts, dt0=0.1, atol=1e-1, rtol=1e-1)
+    solve_jit = jax.jit(solve)
+    sol = solve_jit(iwp, save_at=ts, dt0=0.1, atol=1e-1, rtol=1e-1)
 
     # Plot the solution.
 
+    num_taylor_coefficients = len(sol.u.mean)
     fig, axes = plt.subplots(
         nrows=2,
-        ncols=len(iwp.init.mean),
+        ncols=num_taylor_coefficients,
         sharex="col",
         tight_layout=True,
-        figsize=(len(sol.u.mean) * 3, 5),
+        figsize=(num_taylor_coefficients * 3, 5),
     )
     titles = ["Position", "Velocity", "Acceleration"]
 
@@ -77,7 +77,6 @@ def main():
             if i == 0:
                 ax_i[0].set_ylabel("Prey", fontsize="medium")
                 ax_i[1].set_ylabel("Predators", fontsize="medium")
-                # ax_i[2].set_ylabel("Std.-dev.", fontsize="medium")
 
             ax_i[-1].set_xlabel("Time", fontsize="medium")
 

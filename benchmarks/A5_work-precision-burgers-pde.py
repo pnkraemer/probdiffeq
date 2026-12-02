@@ -15,28 +15,23 @@ from probdiffeq.util import benchmark_util
 # Fail this notebook on NaN detection (to catch those in the CI)
 jax.config.update("jax_debug_nans", True)
 
-N = 50
-"""Number of spatial grid points.
-
-Small enough to include dense methods,
-but large enough to penalise their O(d^3) complexity.
-"""
-
-NU = 0.01
-"""Diffusion coefficient.
-
-The larger, the stiffer the problem.
-"""
+# High accuracy requires double precision
+jax.config.update("jax_enable_x64", True)
 
 
-def main(start=3.0, stop=8.0, step=1.0, repeats=1) -> None:
-    """Run the script."""
-    jax.config.update("jax_enable_x64", True)
+def main(
+    start=3.0, stop=7.0, step=1.0, repeats=1, num_points=50, viscosity=0.01
+) -> None:
+    """Compare work and precision of solvers on the Burgers PDE.
+
+    The number of spatial grid points is small enough to include dense methods,
+    but large enough to penalise their O(d^3) complexity.
+    The larger the viscosity, the stiffer the problem.
+    """
+    problem = {"num_points": num_points, "viscosity": viscosity}
 
     # Visualise the dynamics
-    ts, ys = solve_ivp_once()
-
-    x = np.linspace(0.0, 1.0, N + 1, endpoint=True)[1:-1]
+    x, ts, ys = solve_ivp_once(**problem)
     _fig, ax = plt.subplots(figsize=(5, 3))
     pcm = ax.pcolormesh(x, ts, ys, cmap="coolwarm", vmin=-0.5, vmax=0.5)
     _fig.colorbar(pcm, ax=ax)
@@ -46,25 +41,24 @@ def main(start=3.0, stop=8.0, step=1.0, repeats=1) -> None:
     plt.tight_layout()
     plt.show()
 
-    # Read configuration from command line
+    # Tolerances to sweep
     tolerances = 0.1 ** jnp.arange(start, stop, step=step)
 
     # Compute a reference solution
-    reference = solver_scipy(method="LSODA", precision_fun=lambda x: x)(1e-13)
+    solve_reference = solver_scipy(method="LSODA", precision_fun=lambda x: x, **problem)
+    reference = solve_reference(1e-13)
     precision_fun = benchmark_util.rmse_absolute(reference)
 
     # Assemble algorithms
-    algorithms = {
-        r"TS1($3$, dense)": solver_dense(
-            num_derivatives=3, precision_fun=precision_fun
-        ),
-        r"TS1($3$, blockdiag)": solver_blockdiag(
-            num_derivatives=3, precision_fun=precision_fun
-        ),
-        r"TS1($3$, matfree)": solver_matfree(
-            num_derivatives=3, precision_fun=precision_fun
-        ),
-    }
+    algorithms = {}
+    for implementation in ["dense", "blockdiag", "matfree"]:
+        label = rf"TS1($3$, {implementation})"
+        algorithms[label] = solver_probdiffeq(
+            implementation=implementation,
+            num_derivatives=3,
+            precision_fun=precision_fun,
+            **problem,
+        )
 
     # Compute all work-precision diagrams
     _fig, ax = plt.subplots(figsize=(8, 4), constrained_layout=True)
@@ -84,12 +78,12 @@ def main(start=3.0, stop=8.0, step=1.0, repeats=1) -> None:
     plt.show()
 
 
-def solve_ivp_once():
+def solve_ivp_once(*, num_points: int, viscosity: float):
     """Compute plotting values for the Burgers PDE."""
 
     def vf_scipy(_t, u):
         """Viscous Burgers equation, zero Dirichlet BC, conservative advection."""
-        dx = 1.0 / N
+        dx = 1.0 / num_points
         u_bc = np.pad(u, 1)  # zero Dirichlet ghosts
         u_left = u_bc[:-2]
         u_right = u_bc[2:]
@@ -97,10 +91,10 @@ def solve_ivp_once():
 
         fluxterm = (flux[2:] - flux[:-2]) / (2.0 * dx)
         laplacian = (u_right - 2.0 * u + u_left) / dx**2
-        return -fluxterm + NU * laplacian
+        return -fluxterm + viscosity * laplacian
 
-    x = np.linspace(0.0, 1.0, N + 1, endpoint=True)[1:-1]
-    u0 = jnp.sin(3 * jnp.pi * x) ** 3 * (1 - x) ** 1.5
+    x = np.linspace(0.0, 1.0, num_points + 1, endpoint=True)[1:-1]
+    u0 = np.sin(3 * np.pi * x) ** 3 * (1 - x) ** 1.5
     time_span = np.asarray([0.0, 1.0])
     t_eval = np.linspace(0.0, 1.0, 200)
 
@@ -114,16 +108,23 @@ def solve_ivp_once():
         rtol=tol,
         method="LSODA",
     )
-    return solution.t, solution.y.T
+    return x, solution.t, solution.y.T
 
 
-def solver_blockdiag(*, num_derivatives: int, precision_fun) -> Callable:
-    """Construct a solver that wraps ProbDiffEq's block-diagonal routines."""
+def solver_probdiffeq(
+    *,
+    implementation: str,
+    num_derivatives: int,
+    precision_fun,
+    num_points: int,
+    viscosity: float,
+) -> Callable:
+    """Construct a solver that wraps ProbDiffEq's solution routines."""
 
     @probdiffeq.ode
     def vf(u, /, *, t):  # noqa: ARG001
         """Viscous Burgers equation."""
-        dx = 1.0 / N
+        dx = 1.0 / num_points
         u_bc = jnp.pad(u, 1)  # zero Dirichlet ghosts
         u_left = u_bc[:-2]
         u_right = u_bc[2:]
@@ -131,13 +132,12 @@ def solver_blockdiag(*, num_derivatives: int, precision_fun) -> Callable:
 
         fluxterm = (flux[2:] - flux[:-2]) / (2.0 * dx)
         laplacian = (u_right - 2.0 * u + u_left) / dx**2
-        return -fluxterm + NU * laplacian
+        return -fluxterm + viscosity * laplacian
 
-    x = jnp.linspace(0.0, 1.0, N + 1, endpoint=True)[1:-1]
+    x = jnp.linspace(0.0, 1.0, num_points + 1, endpoint=True)[1:-1]
     u0 = jnp.sin(3 * jnp.pi * x) ** 3 * (1 - x) ** 1.5
     t0, t1 = 0.0, 1.0
-
-    ssm = probdiffeq.state_space_model_blockdiag()
+    ssm = state_space_model(implementation, num_derivatives=num_derivatives)
 
     @jax.jit
     def param_to_solution(tol):
@@ -160,101 +160,31 @@ def solver_blockdiag(*, num_derivatives: int, precision_fun) -> Callable:
     return param_to_solution
 
 
-def solver_matfree(*, num_derivatives: int, precision_fun) -> Callable:
-    """Construct a solver that wraps ProbDiffEq's matrix-free routines."""
-
-    @probdiffeq.ode
-    def vf(u, /, *, t):  # noqa: ARG001
-        """Viscous Burgers equation."""
-        dx = 1.0 / N
-        u_bc = jnp.pad(u, 1)  # zero Dirichlet ghosts
-        u_left = u_bc[:-2]
-        u_right = u_bc[2:]
-        flux = u_bc**2 / 2.0
-
-        fluxterm = (flux[2:] - flux[:-2]) / (2.0 * dx)
-        laplacian = (u_right - 2.0 * u + u_left) / dx**2
-        return -fluxterm + NU * laplacian
-
-    x = jnp.linspace(0.0, 1.0, N + 1, endpoint=True)[1:-1]
-    u0 = jnp.sin(3 * jnp.pi * x) ** 3 * (1 - x) ** 1.5
-    t0, t1 = 0.0, 1.0
-
-    key = jax.random.PRNGKey(1)
-    num_ensembles = (num_derivatives + 1) * 2
-    ssm = probdiffeq.state_space_model_matfree(key=key, num_ensembles=num_ensembles)
-
-    @jax.jit
-    def param_to_solution(tol):
-        jetexpand = probdiffeq.jetexpand_ode_unroll(num=num_derivatives)
-        tcoeffs, _ = jetexpand(vf, (u0,), t=t0)
-
-        iwp = ssm.prior_wiener_integrated(tcoeffs)
-        ts1 = ssm.constraint_ode_ts1(vf)
-        strategy = probdiffeq.strategy_filter()
-        solver = probdiffeq.solver(strategy=strategy, constraint=ts1)
-        error = probdiffeq.error_state_std(constraint=ts1)
-        control = ivpsolve.control_proportional_integral()
-        solve_fn = ivpsolve.solve_adaptive_terminal_values(
-            solver=solver, error=error, control=control, clip_dt=True
-        )
-
-        solution = solve_fn(iwp, t0=t0, t1=t1, atol=1e-3 * tol, rtol=tol)
-        return precision_fun(solution.u.mean[0])
-
-    return param_to_solution
+def state_space_model(implementation: str, *, num_derivatives: int):
+    """Construct a state-space model factorisation."""
+    match implementation:
+        case "dense":
+            return probdiffeq.state_space_model_dense()
+        case "blockdiag":
+            return probdiffeq.state_space_model_blockdiag()
+        case "matfree":
+            key = jax.random.PRNGKey(1)
+            num_ensembles = (num_derivatives + 1) * 2
+            return probdiffeq.state_space_model_matfree(
+                key=key, num_ensembles=num_ensembles
+            )
+        case _:
+            raise ValueError(implementation)
 
 
-def solver_dense(*, num_derivatives: int, precision_fun) -> Callable:
-    """Construct a solver that wraps ProbDiffEq's matrix-free routines."""
-
-    @probdiffeq.ode
-    def vf(u, /, *, t):  # noqa: ARG001
-        """Viscous Burgers equation."""
-        dx = 1.0 / N
-        u_bc = jnp.pad(u, 1)  # zero Dirichlet ghosts
-        u_left = u_bc[:-2]
-        u_right = u_bc[2:]
-        flux = u_bc**2 / 2.0
-
-        fluxterm = (flux[2:] - flux[:-2]) / (2.0 * dx)
-        laplacian = (u_right - 2.0 * u + u_left) / dx**2
-        return -fluxterm + NU * laplacian
-
-    x = jnp.linspace(0.0, 1.0, N + 1, endpoint=True)[1:-1]
-    u0 = jnp.sin(3 * jnp.pi * x) ** 3 * (1 - x) ** 1.5
-    t0, t1 = 0.0, 1.0
-
-    ssm = probdiffeq.state_space_model_dense()
-
-    @jax.jit
-    def param_to_solution(tol):
-        jetexpand = probdiffeq.jetexpand_ode_unroll(num=num_derivatives)
-        tcoeffs, _ = jetexpand(vf, (u0,), t=t0)
-
-        iwp = ssm.prior_wiener_integrated(tcoeffs)
-        ts1 = ssm.constraint_ode_ts1(vf)
-        strategy = probdiffeq.strategy_filter()
-        solver = probdiffeq.solver(strategy=strategy, constraint=ts1)
-        error = probdiffeq.error_state_std(constraint=ts1)
-        control = ivpsolve.control_proportional_integral()
-        solve_fn = ivpsolve.solve_adaptive_terminal_values(
-            solver=solver, error=error, control=control, clip_dt=True
-        )
-
-        solution = solve_fn(iwp, t0=t0, t1=t1, atol=1e-3 * tol, rtol=tol)
-
-        return precision_fun(solution.u.mean[0])
-
-    return param_to_solution
-
-
-def solver_scipy(*, method: str, precision_fun) -> Callable:
+def solver_scipy(
+    *, method: str, precision_fun, num_points: int, viscosity: float
+) -> Callable:
     """Construct a solver that wraps SciPy's solution routines."""
 
     def vf_scipy(_t, u):
         """Viscous Burgers equation, zero Dirichlet BC, conservative advection."""
-        dx = 1.0 / N
+        dx = 1.0 / num_points
         u_bc = np.pad(u, 1)  # zero Dirichlet ghosts
         u_left = u_bc[:-2]
         u_right = u_bc[2:]
@@ -262,10 +192,10 @@ def solver_scipy(*, method: str, precision_fun) -> Callable:
 
         fluxterm = (flux[2:] - flux[:-2]) / (2.0 * dx)
         laplacian = (u_right - 2.0 * u + u_left) / dx**2
-        return -fluxterm + NU * laplacian
+        return -fluxterm + viscosity * laplacian
 
-    x = np.linspace(0.0, 1.0, N + 1, endpoint=True)[1:-1]
-    u0 = jnp.sin(3 * jnp.pi * x) ** 3 * (1 - x) ** 1.5
+    x = np.linspace(0.0, 1.0, num_points + 1, endpoint=True)[1:-1]
+    u0 = np.sin(3 * np.pi * x) ** 3 * (1 - x) ** 1.5
     time_span = np.asarray([0.0, 1.0])
 
     def param_to_solution(tol):
@@ -283,4 +213,5 @@ def solver_scipy(*, method: str, precision_fun) -> Callable:
     return param_to_solution
 
 
-main()
+if __name__ == "__main__":
+    main()

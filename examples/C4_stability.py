@@ -11,7 +11,6 @@ NeurIPS 36, 40450-40467.
 import functools
 
 import jax
-import jax.experimental.ode
 import jax.numpy as jnp
 import matplotlib.pyplot as plt
 
@@ -22,20 +21,20 @@ jax.config.update("jax_debug_nans", True)
 
 
 def main():
-    """Plot the solution of a semilinear ODE with different solvers and priors."""
+    """Plot the solution of a linear ODE with different solvers and priors."""
+    A = jnp.asarray([[-0.5, 20], [0, -20]])
+
+    def linear_part(u):
+        return A @ u
 
     @probdiffeq.ode
     def vf(u, *, t):
         """Evaluate a linear vector field."""
         del t
-        du1 = -0.5 * u[0] + 20 * u[1]
-        du2 = -20 * u[1]
-        return jnp.asarray([du1, du2])
+        return linear_part(u)
 
     u0 = jnp.asarray([0.0, 1.0])
     t0, t1 = 0.0, 3.0
-
-    A = jnp.asarray([[-0.5, 20], [0, -20]])
 
     # Set up a state-space model over Taylor coefficients
     ssm = probdiffeq.state_space_model_dense()
@@ -45,17 +44,18 @@ def main():
     tcoeffs, _ = jetexpand(vf, (u0,), t=t0)
     iwp = ssm.prior_wiener_integrated(tcoeffs)
     strategy = probdiffeq.strategy_smoother_fixedinterval()
-    ioup = ssm.prior_ornstein_uhlenbeck_integrated(lambda s: A @ s, tcoeffs)
+    ioup = ssm.prior_ornstein_uhlenbeck_integrated(linear_part, tcoeffs)
     ts0 = ssm.constraint_ode_ts0(vf)
     ts1 = ssm.constraint_ode_ts1(vf)
 
     # Prepare the plot
     fig, axes = plt.subplots(ncols=4, figsize=(13, 3), constrained_layout=True)
+    # Each solver gets roughly the fewest steps that still yield a stable solution
     solvers = [
-        ("IWP + TS0 (300 steps)", iwp, ts0, 300),
-        ("IOUP + TS0 (275 steps)", ioup, ts0, 275),
-        ("IWP + TS1 (15 steps)", iwp, ts1, 15),
-        ("IOUP + TS1 (6 steps)", ioup, ts1, 6),
+        ("IWP + TS0", iwp, ts0, 300),
+        ("IOUP + TS0", ioup, ts0, 275),
+        ("IWP + TS1", iwp, ts1, 15),
+        ("IOUP + TS1", ioup, ts1, 6),
     ]
     for i, ((label, prior, constraint, num), ax) in enumerate(
         zip(solvers, axes.flatten())
@@ -64,15 +64,17 @@ def main():
         solver = probdiffeq.solver_mle(strategy=strategy, constraint=constraint)
         solve = ivpsolve.solve_fixed_grid(solver=solver)
         grid = jnp.linspace(t0, t1, num=num, endpoint=True)
-        solution = jax.jit(solve)(prior, grid=grid)
+        solve_jit = jax.jit(solve)
+        solution = solve_jit(prior, grid=grid)
 
         # Calculate the solution at a finer grid for plotting
         ts = jnp.linspace(t0 + 1e-4, t1 - 1e-4, num=200, endpoint=True)
         dense = functools.partial(solver.offgrid_marginals, solution=solution)
-        u = jax.jit(jax.vmap(dense))(ts)
+        dense_jit = jax.jit(jax.vmap(dense))
+        u = dense_jit(ts)
 
         # Plot the solution
-        ax.set_title(label, fontsize="medium")
+        ax.set_title(f"{label} ({num} steps)", fontsize="medium")
         for d in (0, 1):
             ax.plot(
                 solution.t,

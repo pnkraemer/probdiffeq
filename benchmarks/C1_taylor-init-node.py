@@ -13,12 +13,12 @@ from probdiffeq.util import benchmark_util
 # Fail this notebook on NaN detection (to catch those in the CI)
 jax.config.update("jax_debug_nans", True)
 
-# Set JAX config
+# High-order Taylor coefficients require double precision
 jax.config.update("jax_enable_x64", True)
 
 
 def main(max_time=0.75, repeats=1) -> None:
-    """Run the script."""
+    """Compare Taylor-coefficient algorithms on a neural ODE."""
     algorithms = {
         r"Forward-mode": odejet_via_jvp(),
         r"Taylor-mode (scan)": taylor_mode_scan(),
@@ -64,7 +64,7 @@ def main(max_time=0.75, repeats=1) -> None:
 
 
 def taylor_mode_scan() -> Callable:
-    """Taylor-mode estimation."""
+    """Estimate Taylor coefficients with Taylor mode (padded scan)."""
     vf_auto, (u0,) = _node()
 
     @functools.partial(jax.jit, static_argnames=["num"])
@@ -77,7 +77,7 @@ def taylor_mode_scan() -> Callable:
 
 
 def taylor_mode_unroll() -> Callable:
-    """Taylor-mode estimation."""
+    """Estimate Taylor coefficients with Taylor mode (unrolled loop)."""
     vf_auto, (u0,) = _node()
 
     @functools.partial(jax.jit, static_argnames=["num"])
@@ -90,7 +90,7 @@ def taylor_mode_unroll() -> Callable:
 
 
 def taylor_mode_doubling() -> Callable:
-    """Taylor-mode estimation."""
+    """Estimate Taylor coefficients with Taylor mode (doubling)."""
     vf_auto, (u0,) = _node()
 
     @functools.partial(jax.jit, static_argnames=["num"])
@@ -103,7 +103,7 @@ def taylor_mode_doubling() -> Callable:
 
 
 def odejet_via_jvp() -> Callable:
-    """Forward-mode estimation."""
+    """Estimate Taylor coefficients with repeated forward-mode JVPs."""
     vf_auto, (u0,) = _node()
 
     @functools.partial(jax.jit, static_argnames=["num"])
@@ -141,4 +141,5 @@ def _node():
     return vf, (u0,)
 
 
-main()
+if __name__ == "__main__":
+    main()

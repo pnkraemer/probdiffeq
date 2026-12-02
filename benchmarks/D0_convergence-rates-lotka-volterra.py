@@ -1,6 +1,5 @@
 """Convergence rates | Lotka-Volterra."""
 
-import statistics
 from collections.abc import Callable
 
 import jax
@@ -17,20 +16,21 @@ from probdiffeq.util import benchmark_util
 # Fail this notebook on NaN detection (to catch those in the CI)
 jax.config.update("jax_debug_nans", True)
 
+# High accuracy requires double precision
+jax.config.update("jax_enable_x64", True)
 
-def main() -> None:
-    """Run the script."""
-    # High order solvers need double precision
-    jax.config.update("jax_enable_x64", True)
 
-    # Set up the benchmark (compute a reference etc.)
-    reference = solver_scipy(method="LSODA")(1e-12)
+def main(max_num_derivatives=10) -> None:
+    """Estimate the convergence rates of TS1 solvers on the Lotka-Volterra problem."""
+    # Compute a reference solution
+    solve_reference = solver_scipy(method="LSODA")
+    reference = solve_reference(1e-12)
     tolerances = 0.1 ** jnp.arange(2, 8, step=0.5)
     precision_fun = benchmark_util.rmse_relative(reference)
 
     # Assemble algorithms
     algorithms = {}
-    for n in range(1, 17):
+    for n in range(1, max_num_derivatives + 1):
         algorithms[f"TS1({n})"] = solver_probdiffeq(n, precision_fun=precision_fun)
 
     # Compute all work-precision diagrams
@@ -149,46 +149,6 @@ def solver_probdiffeq(num_derivatives: int, precision_fun) -> Callable:
     return param_to_solution
 
 
-def workprec(fun, *, precision_fun: Callable, timeit_fun: Callable) -> Callable:
-    """Turn a parameter-to-solution function into parameter-to-workprecision."""
-
-    def parameter_list_to_workprecision(list_of_args, /):
-        works_num_steps = []
-        works_min = []
-        works_mean = []
-        works_std = []
-        precisions = []
-        for arg in list_of_args:
-            _x, num_steps = fun(arg)
-
-            precision = precision_fun(fun(arg)[0].block_until_ready())
-            times = timeit_fun(lambda: fun(arg)[0].block_until_ready())  # noqa: B023
-
-            precisions.append(precision)
-            works_num_steps.append(num_steps)
-            works_min.append(min(times))
-            works_mean.append(statistics.mean(times))
-            if len(times) > 1:
-                works_std.append(statistics.stdev(times))
-        return {
-            "work_mean": jnp.asarray(works_mean),
-            "work_min": jnp.asarray(works_min),
-            "work_num_steps": jnp.asarray(works_num_steps),
-            "work_std": jnp.asarray(works_std),
-            "precision": jnp.asarray(precisions),
-        }
-
-    return parameter_list_to_workprecision
-
-
-def smooth(x, y, window=2):
-    """Smooth a set of data points to improve visualisation."""
-    kernel = jnp.ones((window,)) / window
-    x = jnp.convolve(x, kernel, mode="valid")
-    y = jnp.convolve(y, kernel, mode="valid")
-    return x, y
-
-
 def linear_trend(x, y):
     """Fit a linear curve through the logarithms of x and y."""
     x = jnp.log10(x)
@@ -197,4 +157,5 @@ def linear_trend(x, y):
     return (10 ** (x), 10 ** (scale * x + bias)), (scale, bias)
 
 
-main()
+if __name__ == "__main__":
+    main()

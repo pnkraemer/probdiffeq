@@ -19,12 +19,12 @@ jax.config.update("jax_debug_nans", True)
 def main() -> None:
     """Simulate a PDE."""
     key = jax.random.PRNGKey(1)
-    f, (u0,), (t0, t1) = fhn_2d(key, num=40, t1=10.0)
+    vector_field, (u0,), (t0, t1) = fhn_2d(key, num=40, t1=10.0)
 
     @probdiffeq.ode
     def vf(y, /, *, t):  # noqa: ARG001
         """Evaluate the dynamics of the PDE."""
-        return f(y)
+        return vector_field(y)
 
     print("Problem dimension:", u0.size)
 
@@ -34,22 +34,24 @@ def main() -> None:
     iwp = ssm.prior_wiener_integrated(tcoeffs)
 
     # Build a solver
-    ts = ssm.constraint_ode_ts1(vf)
+    ts1 = ssm.constraint_ode_ts1(vf)
     strategy = probdiffeq.strategy_smoother_fixedpoint()
-    solver = probdiffeq.solver_dynamic(strategy=strategy, constraint=ts)
-    error = probdiffeq.error_residual_std(constraint=ts)
+    solver = probdiffeq.solver_dynamic(strategy=strategy, constraint=ts1)
+    error = probdiffeq.error_residual_std(constraint=ts1)
 
     # Solve the ODE
     save_at = jnp.linspace(t0, t1, num=5, endpoint=True)
     simulate = simulator(save_at=save_at, error=error, solver=solver)
-    (u, u_std) = simulate(iwp)
+    u_mean, u_std = simulate(iwp)
 
+    # Plot the first PDE component and its uncertainty
+    num_plots = len(save_at)
     fig, axes = plt.subplots(
-        nrows=2, ncols=len(u), figsize=(2 * len(u), 3), tight_layout=True
+        nrows=2, ncols=num_plots, figsize=(2 * num_plots, 3), tight_layout=True
     )
-    for t_i, u_i, std_i, ax_i in zip(save_at, u, u_std, axes.T):
+    for t_i, mean_i, std_i, ax_i in zip(save_at, u_mean, u_std, axes.T):
         ax_i[0].set_title(f"t = {t_i:.1f}", fontsize="medium")
-        img = ax_i[0].imshow(u_i[0], cmap="copper", vmin=-1, vmax=1)
+        img = ax_i[0].imshow(mean_i[0], cmap="copper", vmin=-1, vmax=1)
         plt.colorbar(img)
 
         uncertainty = jnp.log10(jnp.abs(std_i[0]) + 1e-10)
@@ -68,7 +70,7 @@ def main() -> None:
 
 
 def simulator(save_at, error, solver):
-    """Simulate a PDE."""
+    """Build a function that maps a prior to the mean and std at 'save_at'."""
 
     @jax.jit
     def solve(prior):
@@ -90,7 +92,7 @@ def fhn_2d(prng_key, *, num, t1, t0=0.0, a=2.8e-4, b=5e-3, k=-0.005, tau=1.0):
     y0 = jax.random.uniform(prng_key, shape=(2, num, num))
 
     @jax.jit
-    def fhn_2d(x):
+    def vector_field(x):
         u, v = x
         du = _laplace_2d(u, dx=1.0 / num)
         dv = _laplace_2d(v, dx=1.0 / num)
@@ -98,7 +100,7 @@ def fhn_2d(prng_key, *, num, t1, t0=0.0, a=2.8e-4, b=5e-3, k=-0.005, tau=1.0):
         v_new = (b * dv + u - v) / tau
         return jnp.stack((u_new, v_new))
 
-    return fhn_2d, (y0,), (t0, t1)
+    return vector_field, (y0,), (t0, t1)
 
 
 def _laplace_2d(grid, dx):

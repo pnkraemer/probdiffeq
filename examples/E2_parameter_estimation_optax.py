@@ -23,7 +23,7 @@ t0, t1 = 0.0, 20.0
 rate_constants = jnp.asarray([0.5, 0.05, 0.5, 0.05])  # (a, b, c, d)
 
 
-def main():
+def main(num_rounds=10, steps_per_round=20):
     """Learn an ODE with Optax."""
     # Define the problem
 
@@ -56,14 +56,15 @@ def main():
     print()
     print("Training:")
     optim = optax.adam(learning_rate=1e-2)
-    update = build_update(optimizer=optim, value_and_grad=value_and_grad)
+    update = build_update(optimizer=optim)
     p = parameter_guess
     state = optim.init(p)
-    for i in range(20):
-        for _ in range(20):
-            p, state = update(p, state)
+    for i in range(num_rounds):
+        for _ in range(steps_per_round):
+            _loss, grads = value_and_grad(p)
+            p, state = update(p, grads, state)
 
-        print(f"After {(i + 1) * 20} iterations:", p)
+        print(f"After {(i + 1) * steps_per_round} iterations:", p)
 
     # The solution looks much better:
     final = solve(p)
@@ -95,6 +96,7 @@ def solver(vf, u0, *, grid):
     def while_loop(cond, body, init):
         return eqx.internal.while_loop(cond, body, init, kind="bounded", max_steps=8)
 
+    @jax.jit
     def solve(p):
         """Evaluate the parameter-to-solution map."""
         tcoeffs = (u0, vf(u0, grid[0], p=p))
@@ -130,13 +132,12 @@ def loss_marginal_likelihood(*, data, solve, std=1e-1):
     return loss
 
 
-def build_update(*, optimizer, value_and_grad):
+def build_update(*, optimizer):
     """Build a function for executing a single step in the optimization."""
 
     @jax.jit
-    def update(params, opt_state):
+    def update(params, grads, opt_state):
         """Update the optimiser state."""
-        _loss, grads = value_and_grad(params)
         updates, opt_state = optimizer.update(grads, opt_state)
         params = optax.apply_updates(params, updates)
         return params, opt_state

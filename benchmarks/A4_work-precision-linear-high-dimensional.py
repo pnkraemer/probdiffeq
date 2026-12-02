@@ -16,40 +16,54 @@ from probdiffeq.util import benchmark_util
 # Fail this notebook on NaN detection (to catch those in the CI)
 jax.config.update("jax_debug_nans", True)
 
-DIMENSION = 100
-"""The dimension of the ODE problem.
-
-Large enough to exclude all O(d^3) methods.
-"""
-
-SCALE = 1.5
-"""The 'scale' in u' = scale *  u."""
+# High accuracy requires double precision
+jax.config.update("jax_enable_x64", True)
 
 
-def main(start=3.0, stop=10.0, step=0.5, repeats=2) -> None:
-    """Run the script."""
-    # Double precision for high precision simulations
-    jax.config.update("jax_enable_x64", True)
+def main(start=3.0, stop=10.0, step=1.0, repeats=2, dimension=100, scale=1.5) -> None:
+    """Compare work and precision of solvers on a high-dimensional linear ODE.
 
-    # Read configuration from command line
+    The ODE is u' = scale * u. Its dimension is large enough
+    to exclude all methods with O(d^3) complexity.
+    """
+    problem = {"dimension": dimension, "scale": scale}
+
+    # Tolerances to sweep
     tolerances = 0.1 ** jnp.arange(start, stop, step=step)
 
     # Compute a reference solution
-    reference = solver_scipy(method="LSODA", precision_fun=lambda x: x)(1e-13)
+    solve_reference = solver_scipy(method="LSODA", precision_fun=lambda x: x, **problem)
+    reference = solve_reference(1e-13)
     precision_fun = benchmark_util.rmse_relative(reference)
 
     # Assemble algorithms
     ts0_iso = solver_probdiffeq(
-        4, constraint_order=0, implementation="isotropic", precision_fun=precision_fun
+        4,
+        constraint_order=0,
+        implementation="isotropic",
+        precision_fun=precision_fun,
+        **problem,
     )
     ts0_bd = solver_probdiffeq(
-        4, constraint_order=0, implementation="blockdiag", precision_fun=precision_fun
+        4,
+        constraint_order=0,
+        implementation="blockdiag",
+        precision_fun=precision_fun,
+        **problem,
     )
     ts1_bd = solver_probdiffeq(
-        4, constraint_order=1, implementation="blockdiag", precision_fun=precision_fun
+        4,
+        constraint_order=1,
+        implementation="blockdiag",
+        precision_fun=precision_fun,
+        **problem,
     )
     ts1_mf = solver_probdiffeq(
-        4, constraint_order=1, implementation="matfree", precision_fun=precision_fun
+        4,
+        constraint_order=1,
+        implementation="matfree",
+        precision_fun=precision_fun,
+        **problem,
     )
     algorithms = {
         r"TS1, matfree": ts1_mf,
@@ -57,9 +71,11 @@ def main(start=3.0, stop=10.0, step=0.5, repeats=2) -> None:
         r"TS0, blockdiag": ts0_bd,
         r"TS0, isotropic": ts0_iso,
         "Diffrax: Tsit5()": solver_diffrax(
-            solver=diffrax.Tsit5(), precision_fun=precision_fun
+            solver=diffrax.Tsit5(), precision_fun=precision_fun, **problem
         ),
-        "SciPy: 'RK45'": solver_scipy(method="RK45", precision_fun=precision_fun),
+        "SciPy: 'RK45'": solver_scipy(
+            method="RK45", precision_fun=precision_fun, **problem
+        ),
     }
 
     # Compute all work-precision diagrams
@@ -90,34 +106,24 @@ def main(start=3.0, stop=10.0, step=0.5, repeats=2) -> None:
     plt.show()
 
 
-def solve_ivp_once():
-    """Compute plotting-values for the IVP."""
-
-    def vf_scipy(_t, y):
-        """Lotka--Volterra dynamics."""
-        return SCALE * y
-
-    u0 = np.ones((DIMENSION,))
-    time_span = np.asarray([0.0, 1.0])
-    tol = 1e-12
-    solution = scipy.integrate.solve_ivp(
-        vf_scipy, y0=u0, t_span=time_span, atol=1e-3 * tol, rtol=tol, method="LSODA"
-    )
-    return solution.t, solution.y.T
-
-
 def solver_probdiffeq(
-    num_derivatives: int, implementation, constraint_order: int, precision_fun
+    num_derivatives: int,
+    implementation,
+    constraint_order: int,
+    precision_fun,
+    *,
+    dimension: int,
+    scale: float,
 ) -> Callable:
     """Construct a solver that wraps ProbDiffEq's solution routines."""
 
     @probdiffeq.ode
     def vf_probdiffeq(y, /, *, t):
-        """Lotka--Volterra dynamics."""
+        """Linear dynamics."""
         del t
-        return SCALE * y
+        return scale * y
 
-    u0 = jnp.ones((DIMENSION,), dtype=float)
+    u0 = jnp.ones((dimension,), dtype=float)
     t0, t1 = (0.0, 1.0)
 
     @jax.jit
@@ -166,16 +172,16 @@ def solver_probdiffeq(
     return param_to_solution
 
 
-def solver_diffrax(*, solver, precision_fun) -> Callable:
+def solver_diffrax(*, solver, precision_fun, dimension: int, scale: float) -> Callable:
     """Construct a solver that wraps Diffrax' solution routines."""
 
     @diffrax.ODETerm
     @jax.jit
     def vf_diffrax(_t, y, _args):
-        """Lotka--Volterra dynamics."""
-        return SCALE * y
+        """Linear dynamics."""
+        return scale * y
 
-    u0 = jnp.ones((DIMENSION,))
+    u0 = jnp.ones((dimension,))
     t0, t1 = (0.0, 1.0)
 
     @jax.jit
@@ -198,14 +204,16 @@ def solver_diffrax(*, solver, precision_fun) -> Callable:
     return param_to_solution
 
 
-def solver_scipy(*, method: str, precision_fun) -> Callable:
+def solver_scipy(
+    *, method: str, precision_fun, dimension: int, scale: float
+) -> Callable:
     """Construct a solver that wraps SciPy's solution routines."""
 
     def vf_scipy(_t, y):
-        """Lotka--Volterra dynamics."""
-        return SCALE * y
+        """Linear dynamics."""
+        return scale * y
 
-    u0 = np.ones((DIMENSION,))
+    u0 = np.ones((dimension,))
     time_span = np.asarray([0.0, 1.0])
 
     def param_to_solution(tol):
@@ -223,4 +231,5 @@ def solver_scipy(*, method: str, precision_fun) -> Callable:
     return param_to_solution
 
 
-main()
+if __name__ == "__main__":
+    main()

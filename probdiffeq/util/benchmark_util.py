@@ -50,6 +50,7 @@ def workprec(
             precision = target_fun(arg)
             precision = tree.tree_map(lambda x: x.block_until_ready(), precision)
             work_first_run = np.asarray(timing.perf_counter() - t0)
+            assert_finite(precision, arg=arg)
 
             # Call many times to get a set of runtimes
             works = []
@@ -73,6 +74,18 @@ def workprec(
         return tree.tree_array_stack(workprecs)
 
     return parameter_list_to_workprecision
+
+
+def assert_finite(precision, *, arg) -> None:
+    """Raise an error if a precision value is NaN or infinite.
+
+    This check is explicit because 'jax_debug_nans' does not
+    inspect repeated calls of a jitted function.
+    """
+    is_finite = tree.tree_map(lambda x: np.all(np.isfinite(x)), precision)
+    if not tree.tree_all(is_finite):
+        msg = f"Non-finite precision for arg={arg}: {precision}"
+        raise ValueError(msg)
 
 
 def rmse_relative(expected: Array, *, nugget=1e-5) -> Callable:

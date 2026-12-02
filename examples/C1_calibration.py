@@ -4,7 +4,12 @@ The output scale controls how much the solver trusts its prior relative to the O
 The dynamic solver adapts this scale at every step, tracking the local magnitude
 of the solution.
 The MLE solver fits a single constant scale across all steps.
-The two solvers are compared on a test problem where their difference is clearly visible.
+
+On an exponentially growing solution, the difference is clearly visible:
+the dynamic solver's output scale grows with the solution,
+so its posterior mean follows the exponential.
+The MLE solver's mean drifts back to the origin
+(much like fitting an exponential with a piecewise polynomial).
 """
 
 import jax
@@ -17,7 +22,7 @@ from probdiffeq import ivpsolve, probdiffeq
 jax.config.update("jax_debug_nans", True)
 
 
-def main():
+def main(num_points=200):
     """Solve a linear ODE with dynamic vs MLE solvers."""
 
     @probdiffeq.ode
@@ -28,91 +33,51 @@ def main():
 
     t0, t1 = 0.0, 3.0
     u0 = jnp.asarray(1.0)
+    ts = jnp.linspace(t0, t1, num=num_points, endpoint=True)
 
     tcoeffs = (u0, vf(u0, t=t0))
     ssm = probdiffeq.state_space_model_dense()
     iwp = ssm.prior_wiener_integrated(tcoeffs, output_scale=1.0)
     ts1 = ssm.constraint_ode_ts1(vf)
     strategy = probdiffeq.strategy_filter()
-    dynamic = probdiffeq.solver_dynamic(strategy=strategy, constraint=ts1)
-    mle = probdiffeq.solver_mle(strategy=strategy, constraint=ts1)
-    num_pts = 200
 
-    ts = jnp.linspace(t0, t1, num=num_pts, endpoint=True)
-
-    solve_dynamic = ivpsolve.solve_fixed_grid(solver=dynamic)
-    solution_dynamic = jax.jit(solve_dynamic)(iwp, grid=ts)
-
-    solve_mle = ivpsolve.solve_fixed_grid(solver=mle)
-    solution_mle = jax.jit(solve_mle)(iwp, grid=ts)
-
-    # Plot the solution.
+    solvers = {
+        "Dynamic (time-varying scale)": probdiffeq.solver_dynamic(
+            strategy=strategy, constraint=ts1
+        ),
+        "MLE (constant scale)": probdiffeq.solver_mle(
+            strategy=strategy, constraint=ts1
+        ),
+    }
 
     fig, (axes_linear, axes_log) = plt.subplots(
-        ncols=2, nrows=2, sharex=True, sharey="row"
+        ncols=len(solvers), nrows=2, sharex=True, sharey="row"
     )
+    columns = zip(solvers.items(), axes_linear, axes_log)
+    for (title, solver), ax_linear, ax_log in columns:
+        solve = ivpsolve.solve_fixed_grid(solver=solver)
+        solve_jit = jax.jit(solve)
+        solution = solve_jit(iwp, grid=ts)
 
-    u_dynamic = solution_dynamic.u.mean[0]
-    u_mle = solution_mle.u.mean[0]
-
-    style_target = {
-        "marker": "None",
-        "label": "Target",
-        "color": "black",
-        "linewidth": 0.5,
-        "alpha": 1,
-        "linestyle": "dashed",
-    }
-    style_approx = {
-        "marker": "None",
-        "label": "Posterior mean",
-        "color": "C0",
-        "linewidth": 1.5,
-        "alpha": 0.75,
-    }
-
-    axes_linear[0].set_title("Time-varying model", fontsize="medium")
-    axes_linear[0].plot(ts, jnp.exp(ts * 2), **style_target)
-    axes_linear[0].plot(ts, u_dynamic, **style_approx)
-    axes_linear[0].legend()
-
-    axes_linear[1].set_title("Constant model", fontsize="medium")
-    axes_linear[1].plot(ts, jnp.exp(ts * 2), **style_target)
-    axes_linear[1].plot(ts, u_mle, **style_approx)
-    axes_linear[1].legend()
-
-    axes_linear[0].set_ylabel("Linear scale", fontsize="medium")
+        ax_linear.set_title(title, fontsize="medium")
+        plot_solution_and_target(ax_linear, ts=ts, u=solution.u.mean[0])
+        plot_solution_and_target(ax_log, ts=ts, u=solution.u.mean[0])
+        ax_log.set_yscale("log")
+        ax_log.set_xlabel("Time t", fontsize="medium")
 
     axes_linear[0].set_xlim((t0, t1))
-
-    axes_log[0].semilogy(ts, jnp.exp(ts * 2), **style_target)
-    axes_log[0].semilogy(ts, u_dynamic, **style_approx)
-    axes_log[0].legend()
-
-    axes_log[1].semilogy(ts, jnp.exp(ts * 2), **style_target)
-    axes_log[1].semilogy(ts, u_mle, **style_approx)
-    axes_log[1].legend()
-
+    axes_linear[0].set_ylabel("Linear scale", fontsize="medium")
     axes_log[0].set_ylabel("Logarithmic scale", fontsize="medium")
-    axes_log[0].set_xlabel("Time t", fontsize="medium")
-    axes_log[1].set_xlabel("Time t", fontsize="medium")
-
-    axes_log[0].set_xlim((t0, t1))
-
     fig.align_ylabels()
     plt.show()
 
-    # The dynamic solver adapts the output-scale so
-    # that both the solution and the output-scale
-    # grow exponentially.
-    # The ODE-solution fits the truth well.
-    #
-    # The solver_mle does not have this tool, and
-    # the ODE solution is not able to
-    # follow the exponential: it drifts
-    # back to the origin.
-    # (This is expected, we are basically trying to
-    # fit an exponential with a piecewise polynomial.)
+
+def plot_solution_and_target(ax, *, ts, u):
+    """Plot a posterior mean next to the exact solution."""
+    target = jnp.exp(2 * ts)
+    ax.plot(ts, target, label="Target", color="black", linewidth=0.5, linestyle="--")
+    ax.plot(ts, u, label="Posterior mean", color="C0", linewidth=1.5, alpha=0.75)
+    ax.legend()
 
 
 if __name__ == "__main__":
