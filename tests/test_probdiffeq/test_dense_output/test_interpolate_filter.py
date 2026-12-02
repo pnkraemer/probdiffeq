@@ -4,16 +4,10 @@ from probdiffeq import ivpsolve, probdiffeq
 from probdiffeq.backend import func, np, ode, testing, tree
 
 
-@testing.case
-def case_ssm_dense():
-    """Construct a dense SSM."""
-    return probdiffeq.state_space_model_dense()
-
-
-@testing.parametrize_with_cases("ssm", cases=".", prefix="case_ssm_")
-def test_filter_highest_derivative_extrapolates_constant(ssm) -> None:
+def test_filter_highest_derivative_extrapolates_constant() -> None:
     """Test that the save_at result matches the interpolation (using a filter)."""
     vf, u0, (t0, t1) = ode.ivp_lotka_volterra()
+    ssm = probdiffeq.state_space_model_dense()
 
     # Generate a solver
     vf = probdiffeq.ode(vf)

@@ -69,6 +69,9 @@ plugins:
             group_by_category: false
   - mkdocs-jupyter:
       include: ['*.py']
+      # Skip the API pages: their mkdocstrings syntax (':::') makes
+      # mkdocs-jupyter's notebook detection run pandoc, which warns
+      ignore: [API_documentation/*/*.md]
       execute: true
       allow_errors: false
   - awesome-pages

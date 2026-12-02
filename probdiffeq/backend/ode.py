@@ -27,13 +27,14 @@ def odeint_and_save_at(vf, y0: tuple, /, save_at, *, atol, rtol):
     return jax.tree_util.tree_map(lambda s: s[:: int(sign)], sol)
 
 
+PredPrey = namedtuple("PredPrey", ["predators", "prey"])
+
+
 def ivp_lotka_volterra():
     t1 = 2.0  # Short time-intervals are sufficient for this test.
     t0, t1 = (0.0, 2.0)
 
     # Use a crazy pytree structure to build the ODE
-
-    PredPrey = namedtuple("PredPrey", ["predators", "prey"])
     u0 = {"U": PredPrey(predators=jnp.asarray([[[20.0]]]), prey=jnp.asarray(20.0))}
 
     @jax.jit

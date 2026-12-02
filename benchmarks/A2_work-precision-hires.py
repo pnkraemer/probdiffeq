@@ -19,8 +19,8 @@ jax.config.update("jax_debug_nans", True)
 jax.config.update("jax_enable_x64", True)
 
 
-def main(start=3.0, stop=10.0, step=1.0, repeats=1) -> None:
-    """Run the script."""
+def main(start=3.0, stop=9.0, step=1.0, repeats=1) -> None:
+    """Compare work and precision of solvers on the HIRES problem."""
     # Simulate once to plot the state
     ts, ys = solve_ivp_once()
 
@@ -32,11 +32,12 @@ def main(start=3.0, stop=10.0, step=1.0, repeats=1) -> None:
     plt.tight_layout()
     plt.show()
 
-    # Read configuration from command line
+    # Tolerances to sweep
     tolerances = 0.1 ** jnp.arange(start, stop, step=step)
 
     # Compute a reference solution
-    reference = solver_scipy(method="BDF", precision_fun=lambda x: x)(1e-13)
+    solve_reference = solver_scipy(method="BDF", precision_fun=lambda x: x)
+    reference = solve_reference(1e-13)
     precision_fun = benchmark_util.rmse_relative(reference)
 
     # Assemble algorithms
@@ -231,4 +232,5 @@ def solver_scipy(*, method: str, precision_fun) -> Callable:
     return param_to_solution
 
 
-main()
+if __name__ == "__main__":
+    main()

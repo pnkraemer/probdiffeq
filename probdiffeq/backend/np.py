@@ -221,6 +221,10 @@ def logical_and(a, b, /):
     return jnp.logical_and(a, b)
 
 
+def isfinite(arr, /):
+    return jnp.isfinite(arr)
+
+
 def isinf(arr, /):
     return jnp.isinf(arr)
 

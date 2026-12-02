@@ -15,12 +15,12 @@ from probdiffeq.util import benchmark_util
 # Fail this notebook on NaN detection (to catch those in the CI)
 jax.config.update("jax_debug_nans", True)
 
+# High accuracy requires double precision
+jax.config.update("jax_enable_x64", True)
 
-def main(start=3.0, stop=10.0, step=0.5, repeats=2, time_span=(1e-6, 1e5)) -> None:
-    """Run the script."""
-    # Set up all the configs
-    jax.config.update("jax_enable_x64", True)
 
+def main(start=3.0, stop=10.0, step=1.0, repeats=2, time_span=(1e-6, 1e5)) -> None:
+    """Compare DAE and ODE solvers on the Robertson problem."""
     # Simulate once to plot the state
     t0, t1 = time_span
     save_at = jnp.exp(jnp.linspace(jnp.log(t0), jnp.log(t1), num=100))
@@ -40,14 +40,14 @@ def main(start=3.0, stop=10.0, step=0.5, repeats=2, time_span=(1e-6, 1e5)) -> No
     plt.tight_layout()
     plt.show()
 
-    # Read configuration from command line
+    # Tolerances to sweep
     tolerances = 0.1 ** jnp.arange(start, stop, step=step)
 
     # Compute a reference solution
-    reference_solver = solver_scipy(
+    solve_reference = solver_scipy(
         method="Radau", time_span=time_span, precision_fun=lambda x: x
     )
-    reference = reference_solver(0.1 * tolerances[-1])
+    reference = solve_reference(0.1 * tolerances[-1])
     rmse_fun = benchmark_util.rmse_relative(reference)
 
     def precision_fun(received):
@@ -260,4 +260,5 @@ def solver_scipy(*, method: str, time_span, precision_fun) -> Callable:
     return param_to_solution
 
 
-main()
+if __name__ == "__main__":
+    main()

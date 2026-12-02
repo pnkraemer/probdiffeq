@@ -6,7 +6,7 @@ from probdiffeq.backend.typing import Array, Callable, Literal
 
 
 @structs.dataclass
-class ResidualFixture:
+class ResidualProblem:
     """Different APIs for one and the same residual-finding problem.
 
     Its purpose is to enable different jet-constraints to solve the same
@@ -21,9 +21,8 @@ class ResidualFixture:
     u0: Array
 
 
-@testing.fixture(name="residual")
-def fixture_residual_sir() -> ResidualFixture:
-    """Construct the SIR model as a ResidualFixture with ODE and DAE residuals."""
+def residual_problem_sir() -> ResidualProblem:
+    """Construct the SIR model as a ResidualProblem with ODE and DAE residuals."""
 
     def residual(u, du, /, *, t):
         linear = imex_linear(u, du, t=t)
@@ -73,7 +72,7 @@ def fixture_residual_sir() -> ResidualFixture:
 
     u0 = np.asarray([0.99, 0.01, 0.0])
     t0 = 0.0
-    return ResidualFixture(
+    return ResidualProblem(
         residual=residual,
         residual_differential=dae_differential,
         residual_algebraic=dae_algebraic,
@@ -83,74 +82,73 @@ def fixture_residual_sir() -> ResidualFixture:
     )
 
 
-@testing.fixture(name="true_tcoeffs")
-@testing.parametrize("derivatives", [5])
-def fixture_true_tcoeffs(residual: ResidualFixture, derivatives: int) -> list:
+def jetexpand_true_tcoeffs(residual: ResidualProblem, *, num: int) -> list:
     """Compute expected jet expansion coefficients via the ODE vector field."""
 
     @probdiffeq.ode
     def vf(y, /, *, t):
         return residual.ode_vf(y, t=t)
 
-    jetexpand = probdiffeq.jetexpand_ode_padded_scan(num=derivatives)
+    jetexpand = probdiffeq.jetexpand_ode_padded_scan(num=num)
     coeffs, _ = jetexpand(vf, [residual.u0], t=residual.t0)
     return coeffs
 
 
-@testing.case()
-def case_residual_jet_lift_dae(residual: ResidualFixture) -> Callable:
+def constraint_jet_lift_dae(
+    residual: ResidualProblem, ssm, lift_by: int | Literal["max"], num_tcoeffs
+):
     """Use the DAE residual with separate differential and algebraic parts."""
     taylor_point = probdiffeq.taylor_point_maximum_a_posteriori()
+    differential = probdiffeq.residual_velocity(residual.residual_differential)
+    algebraic = probdiffeq.residual_position(residual.residual_algebraic)
 
-    def constraint_residual(ssm, lift_by: int | Literal["max"], num_tcoeffs):
-        differential = probdiffeq.residual_velocity(residual.residual_differential)
+    if lift_by == "max":
+        differential = differential.jet_lift_max(num_tcoeffs=num_tcoeffs)
+        algebraic = algebraic.jet_lift_max(num_tcoeffs=num_tcoeffs)
+    else:
+        differential = differential.jet_lift(lift_by=lift_by)
+        algebraic = algebraic.jet_lift(lift_by=lift_by + 1)
 
-        algebraic = probdiffeq.residual_position(residual.residual_algebraic)
-
-        if lift_by == "max":
-            differential = differential.jet_lift_max(num_tcoeffs=num_tcoeffs)
-            algebraic = algebraic.jet_lift_max(num_tcoeffs=num_tcoeffs)
-        else:
-            differential = differential.jet_lift(lift_by=lift_by)
-            algebraic = algebraic.jet_lift(lift_by=lift_by + 1)
-
-        residual_stack = probdiffeq.residual_from_stack(differential, algebraic)
-
-        return ssm.constraint_residual(residual_stack, taylor_point=taylor_point)
-
-    return constraint_residual
+    residual_stack = probdiffeq.residual_from_stack(differential, algebraic)
+    return ssm.constraint_residual(residual_stack, taylor_point=taylor_point)
 
 
-@testing.case()
-def case_residual_jet_lift_residual(residual: ResidualFixture) -> Callable:
+def constraint_jet_lift_implicit(
+    residual: ResidualProblem, ssm, lift_by: int | Literal["max"], num_tcoeffs
+):
     """Use the implicit residual formulation."""
     taylor_point = probdiffeq.taylor_point_maximum_a_posteriori()
+    implicit = probdiffeq.residual_velocity(residual.residual)
 
-    def constraint_residual(ssm, lift_by: int | Literal["max"], num_tcoeffs):
-        implicit = probdiffeq.residual_velocity(residual.residual)
-        if lift_by == "max":
-            implicit = implicit.jet_lift_max(num_tcoeffs=num_tcoeffs)
-        else:
-            implicit = implicit.jet_lift(lift_by=lift_by)
-        return ssm.constraint_residual(implicit, taylor_point=taylor_point)
+    if lift_by == "max":
+        implicit = implicit.jet_lift_max(num_tcoeffs=num_tcoeffs)
+    else:
+        implicit = implicit.jet_lift(lift_by=lift_by)
 
-    return constraint_residual
+    return ssm.constraint_residual(implicit, taylor_point=taylor_point)
 
 
-@testing.parametrize_with_cases("jet_factory", cases=".", prefix="case_residual_")
+parametrize_constraint_factory = testing.parametrize(
+    "constraint_factory", [constraint_jet_lift_dae, constraint_jet_lift_implicit]
+)
+
+
+@parametrize_constraint_factory
 @testing.parametrize("lift_by", [0, 1, 2, "max"])
 def test_jet_lift_with_taylor_map_yields_true_tcoeffs(
-    residual: ResidualFixture,
-    true_tcoeffs: list,
-    jet_factory: Callable,
-    lift_by: int | Literal["max"],
+    constraint_factory: Callable, lift_by: int | Literal["max"]
 ):
     """Assert that posterior linearisation + jet-lifted residuals recover jet expansions."""
+    residual = residual_problem_sir()
+    derivatives = 5
+    true_tcoeffs = jetexpand_true_tcoeffs(residual, num=derivatives)
+
     ssm = probdiffeq.state_space_model_dense()
-    derivatives = len(true_tcoeffs) - 1
     iwp = ssm.prior_wiener_integrated([residual.u0], diffuse_derivatives=derivatives)
 
-    constraint = jet_factory(ssm=ssm, lift_by=lift_by, num_tcoeffs=derivatives + 1)
+    constraint = constraint_factory(
+        residual, ssm=ssm, lift_by=lift_by, num_tcoeffs=derivatives + 1
+    )
 
     cstate = constraint.init_linearization()
     fx, cstate = constraint.linearize(iwp.init, cstate, damp=0.0, t=residual.t0)
@@ -165,16 +163,18 @@ def test_jet_lift_with_taylor_map_yields_true_tcoeffs(
         assert testing.allclose(received[: 2 + lift_by], true_tcoeffs[: 2 + lift_by])
 
 
-@testing.parametrize_with_cases("jet_factory", cases=".", prefix="case_residual_")
+@parametrize_constraint_factory
 @testing.parametrize("wrong_lift_by", [-1, 4, 100])
-def test_wrong_lift_by_raises_error(
-    residual: ResidualFixture, jet_factory: Callable, wrong_lift_by: int
-):
+def test_wrong_lift_by_raises_error(constraint_factory: Callable, wrong_lift_by: int):
     """Assert that an out-of-range lift-by index raises a ValueError."""
+    residual = residual_problem_sir()
+
     # 5 Taylor coefficients + residual-orders of 2 (constraints depend on u and du).
     ssm = probdiffeq.state_space_model_dense()
     iwp = ssm.prior_wiener_integrated([residual.u0], diffuse_derivatives=4)
-    constraint = jet_factory(ssm=ssm, lift_by=wrong_lift_by, num_tcoeffs=4 + 1)
+    constraint = constraint_factory(
+        residual, ssm=ssm, lift_by=wrong_lift_by, num_tcoeffs=4 + 1
+    )
 
     cstate = constraint.init_linearization()
     with testing.raises(ValueError, match="Received"):

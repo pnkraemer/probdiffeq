@@ -20,7 +20,7 @@ u0 = jnp.asarray([20.0, 20.0])
 t0, t1 = 0.0, 20.0
 
 
-def main():
+def main(num_samples=100, num_steps_solver=250, num_steps_warmup=100):
     """Use BlackJAX's samplers to estimate ODE parameters."""
     # Set up an initial value problem
 
@@ -36,7 +36,7 @@ def main():
     # because window adaptation runs many iterations
     # and values and gradients of fixed-step solvers are
     # faster than for adaptive solvers (if the ODE allows fixed steps)
-    solve = solve_fixed(vf, t0=t0, t1=t1, num=250)
+    solve = solve_fixed(vf, t0=t0, t1=t1, num=num_steps_solver)
 
     # Determine true parameters and create data
     key = jax.random.PRNGKey(0)
@@ -62,7 +62,7 @@ def main():
     key, subkey = jax.random.split(key, num=2)
 
     warmup = blackjax.window_adaptation(blackjax.nuts, log_M)
-    warmup_results, _ = warmup.run(subkey, theta0, num_steps=150)
+    warmup_results, _ = warmup.run(subkey, theta0, num_steps=num_steps_warmup)
     print(" done.")
 
     # Inference loop
@@ -72,7 +72,7 @@ def main():
         step_size=warmup_results.parameters["step_size"],
         inverse_mass_matrix=warmup_results.parameters["inverse_mass_matrix"],
     )
-    loop = inference_loop(kernel=nuts_kernel, num_samples=200)
+    loop = inference_loop(kernel=nuts_kernel, num_samples=num_samples)
     key, subkey = jax.random.split(key, num=2)
     samples = loop(subkey, initial_state=warmup_results.state)
     print(" done.")

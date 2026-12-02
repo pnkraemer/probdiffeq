@@ -16,12 +16,12 @@ from probdiffeq.util import benchmark_util
 # Fail this notebook on NaN detection (to catch those in the CI)
 jax.config.update("jax_debug_nans", True)
 
+# High accuracy requires double precision
+jax.config.update("jax_enable_x64", True)
 
-def main(start=6.5, stop=10.0, step=0.25, repeats=2) -> None:
-    """Run the script."""
-    # Set up all the configs
-    jax.config.update("jax_enable_x64", True)
 
+def main(start=6.5, stop=10.0, step=0.5, repeats=2) -> None:
+    """Compare work and precision of solvers on the stiff Van der Pol problem."""
     # Simulate once to plot the state
     ts, ys = solve_ivp_once()
 
@@ -34,13 +34,12 @@ def main(start=6.5, stop=10.0, step=0.25, repeats=2) -> None:
     plt.tight_layout()
     plt.show()
 
-    # Read configuration from command line
+    # Tolerances to sweep
     tolerances = 0.1 ** jnp.arange(start, stop, step=step)
 
     # Compute a reference solution
-    reference = solver_scipy(method="LSODA", precision_fun=lambda x: x)(
-        0.1 * tolerances[-1]
-    )
+    solve_reference = solver_scipy(method="LSODA", precision_fun=lambda x: x)
+    reference = solve_reference(0.1 * tolerances[-1])
     precision_fun = benchmark_util.rmse_absolute(reference)
 
     # Assemble algorithms
@@ -53,7 +52,7 @@ def main(start=6.5, stop=10.0, step=0.25, repeats=2) -> None:
         "JetTS1(6)": solver_probdiffeq_jet(
             num_derivatives=6, precision_fun=precision_fun
         ),
-        "SciPy('LSODA')": solver_scipy(method="LSODA", precision_fun=precision_fun),
+        "SciPy: 'LSODA'": solver_scipy(method="LSODA", precision_fun=precision_fun),
     }
 
     # Compute all work-precision diagrams
@@ -191,4 +190,5 @@ def solver_scipy(method: str, precision_fun) -> Callable:
     return param_to_solution
 
 
-main()
+if __name__ == "__main__":
+    main()

@@ -32,7 +32,7 @@ doc-serve:
 	python scripts/readme_to_dev_docs.py
 	python scripts/examples_and_benchmarks_to_py_light.py
 	# The following line executes the examples and benchmarks
-	JUPYTER_PLATFORM_DIRS=1 mkdocs serve
+	JUPYTER_PLATFORM_DIRS=1 mkdocs serve --dirty	# only re-build changed files
 
 find-dead-code:
-	vulture . --ignore-names case*,fixture*,*jvp --exclude probdiffeq/_version.py,build/**/*.py
+	vulture . --ignore-names *jvp --exclude probdiffeq/_version.py,build/**/*.py

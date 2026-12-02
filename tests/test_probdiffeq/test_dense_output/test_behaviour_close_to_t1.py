@@ -5,12 +5,6 @@ from probdiffeq.backend import func, np, ode, structs, testing, tree
 from probdiffeq.util import test_util
 
 
-@testing.case
-def case_ssm_dense():
-    """Construct a dense SSM."""
-    return probdiffeq.state_space_model_dense()
-
-
 @structs.dataclass
 class StrategySetup:
     """Test-config for offgrid marginal tests."""
@@ -19,45 +13,33 @@ class StrategySetup:
     save_at: probdiffeq.MarkovStrategy
 
 
-@testing.case
-def case_strategy_filter() -> StrategySetup:
+def strategy_setup_filter() -> StrategySetup:
     """Construct a setup for filtering."""
     filter_ = probdiffeq.strategy_filter()
     return StrategySetup(save_every_step=filter_, save_at=filter_)
 
 
-@testing.case
-def case_strategy_smoother() -> StrategySetup:
+def strategy_setup_smoother() -> StrategySetup:
     """Construct a setup for smoothing."""
     fixedinterval = probdiffeq.strategy_smoother_fixedinterval()
     fixedpoint = probdiffeq.strategy_smoother_fixedpoint()
     return StrategySetup(save_every_step=fixedinterval, save_at=fixedpoint)
 
 
-@testing.case
-def case_solver_standardsolver():
-    """Construct a setup for solvers."""
-    return probdiffeq.solver
-
-
-@testing.case
-def case_solver_mle():
-    """Construct a setup for solvers."""
-    return probdiffeq.solver_mle
-
-
-@testing.case
-def case_solver_dynamic():
-    """Construct a setup for solvers."""
-    return probdiffeq.solver_dynamic
-
-
-@testing.parametrize_with_cases("ssm", cases=".", prefix="case_ssm_")
-@testing.parametrize_with_cases("strategy", cases=".", prefix="case_strategy_")
-@testing.parametrize_with_cases("solver_factory", cases=".", prefix="case_solver_")
+@testing.parametrize(
+    "strategy_setup_factory", [strategy_setup_filter, strategy_setup_smoother]
+)
+@testing.parametrize(
+    "solver_factory",
+    [probdiffeq.solver, probdiffeq.solver_mle, probdiffeq.solver_dynamic],
+)
 @testing.parametrize("tol, num", [(1e-1, 30)])  # hand-tuned
-def test_behaviour_at_t1_is_correct(ssm, strategy, solver_factory, tol, num) -> None:
+def test_behaviour_at_t1_is_correct(
+    strategy_setup_factory, solver_factory, tol, num
+) -> None:
     """Test that filtering/smoothing close to t=t1 is correct."""
+    ssm = probdiffeq.state_space_model_dense()
+    strategy = strategy_setup_factory()
     vf, u0, (t0, t1) = ode.ivp_lotka_volterra()
 
     # Generate a solver

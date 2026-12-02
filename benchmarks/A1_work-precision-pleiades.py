@@ -17,12 +17,12 @@ from probdiffeq.util import benchmark_util
 # Fail this notebook on NaN detection (to catch those in the CI)
 jax.config.update("jax_debug_nans", True)
 
+# High accuracy requires double precision
+jax.config.update("jax_enable_x64", True)
+
 
 def main(start=3.0, stop=11.0, step=1.0, repeats=1) -> None:
-    """Run the script."""
-    # Set up all the configs
-    jax.config.update("jax_enable_x64", True)
-
+    """Compare work and precision of solvers on the Pleiades problem."""
     # Simulate once to plot the state
     _ts, ys = solve_ivp_once()
 
@@ -32,18 +32,19 @@ def main(start=3.0, stop=11.0, step=1.0, repeats=1) -> None:
     ax.plot(ys[-1, :7], ys[-1, 7:14], linestyle="None", marker="*", markersize=8)
 
     ax.set_title("Pleiades problem")
-    ax.set_xlabel("Time")
-    ax.set_ylabel("State")
+    ax.set_xlabel("Position $x$")
+    ax.set_ylabel("Position $y$")
     plt.tight_layout()
     plt.show()
 
-    # Read configuration from command line
+    # Tolerances to sweep
     tolerances = 0.1 ** jnp.arange(start, stop, step=step)
 
     # Compute a reference solution
-    reference = solver_scipy(
+    solve_reference = solver_scipy(
         method="LSODA", use_numba=False, precision_fun=lambda x: x
-    )(1e-12)
+    )
+    reference = solve_reference(1e-12)
     precision_fun = benchmark_util.rmse_absolute(reference)
 
     # Assemble algorithms
@@ -80,7 +81,7 @@ def main(start=3.0, stop=11.0, step=1.0, repeats=1) -> None:
         ax.loglog(wp.precision, wp.work.mean(axis=-1), ".-", label=label)
 
     ax.set_title("Work-precision diagram")
-    ax.set_xlabel("Precision (relative RMSE)")
+    ax.set_xlabel("Precision (absolute RMSE)")
     ax.set_ylabel("Work (avg. wall time)")
     ax.grid(linestyle="dotted", which="both")
     ax.legend(loc="center left", frameon=False, bbox_to_anchor=(1, 0.5))
@@ -286,4 +287,5 @@ def solver_scipy(*, method: str, use_numba: bool, precision_fun) -> Callable:
     return param_to_solution
 
 
-main()
+if __name__ == "__main__":
+    main()

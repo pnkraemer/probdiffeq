@@ -30,23 +30,19 @@ def main():
 
     u0 = jnp.asarray(0.1)
     t0, t1 = 0.0, 5.0
+    solve_jit = jax.jit(solve, static_argnums=[0])
 
-    # Solve with a list of Taylor coefficients:
+    # Solve with a list of Taylor coefficients.
+    # The posterior mean and standard deviation are lists, too.
 
     jetexpand = probdiffeq.jetexpand_ode_padded_scan(num=2)
     tcoeffs_list, _ = jetexpand(vf, (u0,), t=t0)
-    solution = jax.jit(solve, static_argnums=[0])(vf, tcoeffs_list, t0=t0, t1=t1)
+    solution = solve_jit(vf, tcoeffs_list, t0=t0, t1=t1)
 
     print()
-    print("Probabilistic solution:")
-    print(jax.tree.map(jnp.shape, solution))
-
-    # The type of solution.u matches that of the initial condition.
-
-    print()
-    print("Solution matches initial condition:")
-    print(jax.tree.map(jnp.shape, tcoeffs_list))
-    print(jax.tree.map(jnp.shape, solution.u))
+    print("Taylor coefficients (list):", jax.tree.map(jnp.shape, tcoeffs_list))
+    print("Posterior mean:", jax.tree.map(jnp.shape, solution.u.mean))
+    print("Posterior std:", jax.tree.map(jnp.shape, solution.u.std))
 
     # Anything that behaves like a list works.
     # For example, we can use lists or tuples, but also named tuples.
@@ -55,16 +51,16 @@ def main():
         "CustomTCoeffs", ["state", "velocity", "acceleration"]
     )
     tcoeffs = CustomTCoeffs(*tcoeffs_list)
-    solution = jax.jit(solve, static_argnums=[0])(vf, tcoeffs, t0=t0, t1=t1)
+    solution = solve_jit(vf, tcoeffs, t0=t0, t1=t1)
 
     print()
-    print("The target is a named tuple:")
-    print(jax.tree.map(jnp.shape, tcoeffs))
-    print(jax.tree.map(jnp.shape, solution))
-    print(jax.tree.map(jnp.shape, solution.u))
+    print("Taylor coefficients (named tuple):", jax.tree.map(jnp.shape, tcoeffs))
+    print("Posterior mean:", jax.tree.map(jnp.shape, solution.u.mean))
+    print("Posterior std:", jax.tree.map(jnp.shape, solution.u.std))
+    assert isinstance(solution.u.mean, CustomTCoeffs)
+    assert isinstance(solution.u.std, CustomTCoeffs)
 
-    # The same applies to statistical quantities that we can extract from the solution.
-    # For example, the standard deviation or samples from the solution object:
+    # Posterior samples inherit the same structure.
 
     key = jax.random.PRNGKey(seed=15)
     posterior = solution.solution_full.posterior
@@ -72,13 +68,8 @@ def main():
     sample_many = posterior.sample(key, shape=(1, 2, 3))
 
     print()
-    print("Samples inherit structure:")
-    print(jax.tree.map(jnp.shape, solution.u.mean))
-    print(jax.tree.map(jnp.shape, solution.u.std))
-    print(jax.tree.map(jnp.shape, sample_one))
-    print(jax.tree.map(jnp.shape, sample_many))
-    assert isinstance(solution.u.mean, CustomTCoeffs)
-    assert isinstance(solution.u.std, CustomTCoeffs)
+    print("One sample:", jax.tree.map(jnp.shape, sample_one))
+    print("Many samples:", jax.tree.map(jnp.shape, sample_many))
     assert isinstance(sample_one, CustomTCoeffs)
     assert isinstance(sample_many, CustomTCoeffs)
 

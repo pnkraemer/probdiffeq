@@ -4,19 +4,8 @@ from probdiffeq import probdiffeq
 from probdiffeq.backend import np, testing
 from probdiffeq.backend.typing import Array
 
-_JACOBIANS = [
-    probdiffeq.jacobian_materialize(),
-    probdiffeq.jacobian_monte_carlo_fwd(),
-    probdiffeq.jacobian_monte_carlo_rev(),
-]
 
-
-@testing.fixture(name="jacobian_problem")
-@testing.parametrize("jacobian", _JACOBIANS)
-@testing.parametrize("n_out", [2])
-@testing.parametrize("n_in", [3])
-@testing.parametrize("d", [5])
-def fixture_jacobian_problem(jacobian, n_out, n_in, d):
+def jacobian_problem(jacobian, *, n_out=2, n_in=3, d=5):
     """Set up a test function and array input for Jacobian handler tests."""
 
     def fun(s: Array) -> Array:
@@ -29,9 +18,20 @@ def fixture_jacobian_problem(jacobian, n_out, n_in, d):
     return jacobian, fun, x, state, n_out, n_in, d
 
 
-def test_materialize_dense(jacobian_problem) -> None:
+parametrize_jacobian = testing.parametrize(
+    "jacobian",
+    [
+        probdiffeq.jacobian_materialize(),
+        probdiffeq.jacobian_monte_carlo_fwd(),
+        probdiffeq.jacobian_monte_carlo_rev(),
+    ],
+)
+
+
+@parametrize_jacobian
+def test_materialize_dense(jacobian) -> None:
     """Assert that materialize_dense returns correctly shaped outputs and rejects wrong-shaped inputs."""
-    jacobian, fun, x, state, n_out, n_in, d = jacobian_problem
+    jacobian, fun, x, state, n_out, n_in, d = jacobian_problem(jacobian)
 
     msg = "Received: "
     with testing.raises(TypeError, match=msg):
@@ -44,9 +44,10 @@ def test_materialize_dense(jacobian_problem) -> None:
     assert J.shape == (n_out, d, n_in, d)
 
 
-def test_calculate_trace_along_d(jacobian_problem) -> None:
+@parametrize_jacobian
+def test_calculate_trace_along_d(jacobian) -> None:
     """Assert that calculate_trace_along_d returns a correctly shaped trace and rejects wrong-shaped inputs."""
-    jacobian, fun, x, state, n_out, n_in, d = jacobian_problem
+    jacobian, fun, x, state, n_out, n_in, d = jacobian_problem(jacobian)
 
     msg = "Received: "
     with testing.raises(TypeError, match=msg):
@@ -59,9 +60,10 @@ def test_calculate_trace_along_d(jacobian_problem) -> None:
     assert J_trace.shape == (n_out, n_in)
 
 
-def test_calculate_diagonal_along_d(jacobian_problem) -> None:
+@parametrize_jacobian
+def test_calculate_diagonal_along_d(jacobian) -> None:
     """Assert that calculate_diagonal_along_d returns a correctly shaped diagonal and rejects wrong-shaped inputs."""
-    jacobian, fun, x, state, n_out, n_in, d = jacobian_problem
+    jacobian, fun, x, state, n_out, n_in, d = jacobian_problem(jacobian)
 
     msg = "Received: "
     with testing.raises(TypeError, match=msg):

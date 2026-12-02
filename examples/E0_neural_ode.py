@@ -21,7 +21,9 @@ from probdiffeq import ivpsolve, probdiffeq
 jax.config.update("jax_debug_nans", True)
 
 
-def main(num_data=20, epochs=1000, print_every=100, hidden=(20,), lr=0.2) -> None:
+def main(
+    num_data=20, epochs=500, print_every=100, temper_every=100, hidden=(20,), lr=0.2
+) -> None:
     """Train a neural ODE using diffusion tempering."""
     # Create some data and construct a neural ODE
     grid = jnp.linspace(0, 1, num=num_data)
@@ -63,7 +65,7 @@ def main(num_data=20, epochs=1000, print_every=100, hidden=(20,), lr=0.2) -> Non
 
         # Diffusion tempering (https://arxiv.org/abs/2402.12231):
         # scale down the output scale periodically to sharpen the posterior.
-        if i % 100 == 99:
+        if i % temper_every == temper_every - 1:
             output_scale /= 10.0
 
     # Plot the results

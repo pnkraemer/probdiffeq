@@ -18,7 +18,7 @@ class ScaleShapeRules:
     calibrated_baddies: list[tuple]
 
 
-def case_scale_rules_iwp_dense() -> ScaleShapeRules:
+def scale_rules_iwp_dense() -> ScaleShapeRules:
     """Output scale shape rules for the IWP with the dense state space model."""
 
     def prior(ssm, tcoeffs, **kw):
@@ -35,7 +35,7 @@ def case_scale_rules_iwp_dense() -> ScaleShapeRules:
     )
 
 
-def case_scale_rules_ioup_dense() -> ScaleShapeRules:
+def scale_rules_ioup_dense() -> ScaleShapeRules:
     """Output scale shape rules for the IOUP with the dense state space model."""
 
     def linop(s):
@@ -55,7 +55,7 @@ def case_scale_rules_ioup_dense() -> ScaleShapeRules:
     )
 
 
-def case_scale_rules_iwp_blockdiag() -> ScaleShapeRules:
+def scale_rules_iwp_blockdiag() -> ScaleShapeRules:
     """Output scale shape rules for the IWP with the blockdiag state space model."""
 
     def prior(ssm, tcoeffs, **kw):
@@ -72,7 +72,7 @@ def case_scale_rules_iwp_blockdiag() -> ScaleShapeRules:
     )
 
 
-def case_scale_rules_iwp_isotropic() -> ScaleShapeRules:
+def scale_rules_iwp_isotropic() -> ScaleShapeRules:
     """Output scale shape rules for the IWP with the isotropic state space model."""
 
     def prior(ssm, tcoeffs, **kw):
@@ -89,9 +89,21 @@ def case_scale_rules_iwp_isotropic() -> ScaleShapeRules:
     )
 
 
-@testing.parametrize_with_cases("rules", cases=".", prefix="case_scale_rules_")
-def test_output_scales_covariances_scaled_correctly_default(rules: ScaleShapeRules):
+parametrize_scale_rules = testing.parametrize(
+    "rules_factory",
+    [
+        scale_rules_iwp_dense,
+        scale_rules_ioup_dense,
+        scale_rules_iwp_blockdiag,
+        scale_rules_iwp_isotropic,
+    ],
+)
+
+
+@parametrize_scale_rules
+def test_output_scales_covariances_scaled_correctly_default(rules_factory: Callable):
     """Assert that transition covariances scale correctly with the default output scale."""
+    rules = rules_factory()
     # Test that the transition covariances are scaled correctly
     ssm = rules.ssm_factory()
 
@@ -105,9 +117,10 @@ def test_output_scales_covariances_scaled_correctly_default(rules: ScaleShapeRul
     assert testing.allclose(cov, Q_expected)
 
 
-@testing.parametrize_with_cases("rules", cases=".", prefix="case_scale_rules_")
-def test_output_scales_covariances_scaled_correctly_custom(rules: ScaleShapeRules):
+@parametrize_scale_rules
+def test_output_scales_covariances_scaled_correctly_custom(rules_factory: Callable):
     """Assert that transition covariances scale correctly with a custom base output scale."""
+    rules = rules_factory()
     # Test that the transition covariances are scaled correctly
     ssm = rules.ssm_factory()
 
@@ -122,9 +135,12 @@ def test_output_scales_covariances_scaled_correctly_custom(rules: ScaleShapeRule
     assert testing.allclose(cov, Q_expected)
 
 
-@testing.parametrize_with_cases("rules", cases=".", prefix="case_scale_rules_")
-def test_output_scales_wrong_shape_raises_error_at_construction(rules: ScaleShapeRules):
+@parametrize_scale_rules
+def test_output_scales_wrong_shape_raises_error_at_construction(
+    rules_factory: Callable,
+):
     """Assert that a wrong output scale shape raises a ValueError at prior construction."""
+    rules = rules_factory()
     ssm = rules.ssm_factory()
 
     # Sanity check: assert that the same error does not happen with the correct shape
@@ -138,9 +154,10 @@ def test_output_scales_wrong_shape_raises_error_at_construction(rules: ScaleShap
             _ = rules.prior(ssm, tcoeffs, output_scale=scale)
 
 
-@testing.parametrize_with_cases("rules", cases=".", prefix="case_scale_rules_")
-def test_output_scales_wrong_shape_raises_error_at_calling(rules: ScaleShapeRules):
+@parametrize_scale_rules
+def test_output_scales_wrong_shape_raises_error_at_calling(rules_factory: Callable):
     """Assert that a wrong output scale shape raises a ValueError when calling the transition."""
+    rules = rules_factory()
     ssm = rules.ssm_factory()
 
     tcoeffs = [np.ones(rules.ode), np.ones(rules.ode)]
@@ -154,9 +171,10 @@ def test_output_scales_wrong_shape_raises_error_at_calling(rules: ScaleShapeRule
             _ = iwp.transition(dt=1.0, output_scale=np.ones(shapes))
 
 
-@testing.parametrize_with_cases("rules", cases=".", prefix="case_scale_rules_")
-def test_output_scales_wrong_type_raises_error(rules: ScaleShapeRules):
+@parametrize_scale_rules
+def test_output_scales_wrong_type_raises_error(rules_factory: Callable):
     """Assert that an unexpected pytree structure raises a TypeError at prior construction."""
+    rules = rules_factory()
     ssm = rules.ssm_factory()
 
     # Sanity check: assert that the same error does not happen with the correct shape

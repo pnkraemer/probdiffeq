@@ -224,7 +224,7 @@ If you encounter unexpected NaNs while estimating Taylor derivative routines, th
 For instance, in the Pleiades problem, there's a term like $\|x\|^2 / (\|x\|^2 + \|y\|^2)$, which can have differentiability issues near zero, depending on how it's implemented. 
 See [this issue (external)](https://github.com/pnkraemer/diffeqzoo/issues/126) for more details.
 In some cases, the fix is as simple as wrapping the quotient in `jax.numpy.nan_to_num`. 
-You can also check out [Probdiffeq's Pleiades benchmark](https://github.com/pnkraemer/probdiffeq/Extended_Benchmarks/A1_walltime_|_pleiades/) for a concrete example.
+You can also check out [Probdiffeq's Pleiades benchmark](https://pnkraemer.github.io/probdiffeq/Extended_Benchmarks/A1_walltime_|_pleiades/) for a concrete example.
 
 
 ### Other problems
@@ -280,6 +280,8 @@ make test
 ```
 
 This will execute all tests (in parallel, for efficiency).
+Compiled JAX programs are cached in `.pytest_cache`, so repeated test runs are much faster than the first one.
+To clear the cache, run `pytest --cache-clear`.
 
 
 #### 3. Build the documentation
@@ -300,6 +302,9 @@ To preview the docs, use:
 ```commandline 
 make doc-serve
 ```
+
+After the first build, this only re-builds (and re-executes) the files you change.
+Restart it after changing `mkdocs.yml` or renaming pages.
 
 #### 4. Clean Up
 
@@ -353,12 +358,15 @@ Each example or benchmark should run in under a minute; most run in a few second
 
 ### Steps
 
-1. **Create the script:** Create a new notebook in the appropriate subdirectory of `examples/` or `benchmarks/`.
- Choose a meaningful name (e.g., `benchmarks/work-precision-hires.py`, `examples/demonstrate-calibration.py`). 
- The examples show up in the documentation according to alphabetical order in the `examples/` and `benchmarks` directories.
+1. **Create the script:** Create a new Python script in `examples/` or `benchmarks/`.
+ Choose a name with a letter-number prefix and a meaningful description (e.g., `benchmarks/A2_work-precision-hires.py`, `examples/C1_calibration.py`). 
+ The prefix determines the order in the documentation.
     
 2. **Fill the script:** 
- Write the benchmark/example code. Ensure the execution time stays well below one minute to keep CI manageable.
+ Write the benchmark/example code in a `main()` function, and call it via `if __name__ == "__main__": main()`.
+ Make constants (tolerances, iteration counts, problem sizes) default arguments of `main()`.
+ Ensure the execution time stays well below one minute to keep CI manageable.
+ Benchmarks should compute work-precision data with `probdiffeq.util.benchmark_util.workprec`, which fails if a solver returns NaNs.
  
 3. **Write documentation:** The module docstring will become the title and description of the notebook, so choose a good one. 
     
