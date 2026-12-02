@@ -3,6 +3,8 @@
 ### https://packaging.python.org/en/latest/guides/publishing-package-distribution-releases-using-github-actions-ci-cd-workflows/#
 name: Build and publish to PyPI
 on: push
+permissions:
+  contents: read
 jobs:
   build:
     name: Build distribution
