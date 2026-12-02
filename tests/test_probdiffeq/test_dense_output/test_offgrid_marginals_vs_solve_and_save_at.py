@@ -5,24 +5,6 @@ from probdiffeq.backend import func, np, ode, structs, testing, tree
 from probdiffeq.util import test_util
 
 
-@testing.case
-def case_ssm_dense():
-    """Construct a dense SSM."""
-    return probdiffeq.state_space_model_dense()
-
-
-@testing.case
-def case_ssm_blockdiag():
-    """Construct a block-diagonal SSM."""
-    return probdiffeq.state_space_model_blockdiag()
-
-
-@testing.case
-def case_ssm_isotropic():
-    """Construct an isotropic SSM."""
-    return probdiffeq.state_space_model_isotropic()
-
-
 @structs.dataclass
 class StrategySetup:
     """Test-config for offgrid marginal tests."""
@@ -31,25 +13,36 @@ class StrategySetup:
     save_at: probdiffeq.MarkovStrategy
 
 
-@testing.case
-def case_strategy_filter() -> StrategySetup:
+def strategy_setup_filter() -> StrategySetup:
     """Construct a setup for filtering."""
     filter_ = probdiffeq.strategy_filter()
     return StrategySetup(save_every_step=filter_, save_at=filter_)
 
 
-@testing.case
-def case_strategy_smoother() -> StrategySetup:
+def strategy_setup_smoother() -> StrategySetup:
     """Construct a setup for smoothing."""
     fixedinterval = probdiffeq.strategy_smoother_fixedinterval()
     fixedpoint = probdiffeq.strategy_smoother_fixedpoint()
     return StrategySetup(save_every_step=fixedinterval, save_at=fixedpoint)
 
 
-@testing.parametrize_with_cases("ssm", cases=".", prefix="case_ssm_")
-@testing.parametrize_with_cases("strategy", cases=".", prefix="case_strategy_")
-def test_save_at_result_matches_interpolated_adaptive_result(ssm, strategy) -> None:
+@testing.parametrize(
+    "ssm_factory",
+    [
+        probdiffeq.state_space_model_dense,
+        probdiffeq.state_space_model_blockdiag,
+        probdiffeq.state_space_model_isotropic,
+    ],
+)
+@testing.parametrize(
+    "strategy_setup_factory", [strategy_setup_filter, strategy_setup_smoother]
+)
+def test_save_at_result_matches_interpolated_adaptive_result(
+    ssm_factory, strategy_setup_factory
+) -> None:
     """Test that the save_at result matches the interpolation (using a filter)."""
+    ssm = ssm_factory()
+    strategy = strategy_setup_factory()
     vf, u0, (t0, t1) = ode.ivp_lotka_volterra()
 
     # Generate a solver

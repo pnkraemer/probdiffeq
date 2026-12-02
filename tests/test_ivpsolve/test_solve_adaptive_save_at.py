@@ -5,13 +5,6 @@ from probdiffeq.backend import func, np, ode, structs, testing, tree
 from probdiffeq.backend.typing import Callable
 
 
-@testing.fixture(name="ivp")
-def ivp_lotka_volterra():
-    """Return the Lotka-Volterra IVP tuple."""
-    vf, (u0,), (t0, t1) = ode.ivp_lotka_volterra()
-    return vf, (u0,), (t0, t1)
-
-
 def _prior_wiener_integrated(ssm, tcoeffs, **kw):
     return ssm.prior_wiener_integrated(tcoeffs, **kw)
 
@@ -43,8 +36,7 @@ class Factory:
     error: Callable = probdiffeq.error_residual_std
 
 
-@testing.case
-def case_factory_prior_wiener_integrated():
+def factory_prior_wiener_integrated():
     """Use the integrated Wiener process prior."""
 
     def prior(ssm, tcoeffs, **kw):
@@ -53,8 +45,7 @@ def case_factory_prior_wiener_integrated():
     return Factory(prior=prior)
 
 
-@testing.case
-def case_factory_prior_ioup():
+def factory_prior_ioup():
     """Use the integrated Ornstein-Uhlenbeck process prior."""
 
     def prior(ssm, tcoeffs, **kwargs):
@@ -72,32 +63,27 @@ def case_factory_prior_ioup():
     return Factory(prior=prior)
 
 
-@testing.case
-def case_factory_strategy_filter():
+def factory_strategy_filter():
     """Use the filter strategy."""
     return Factory(strategy=probdiffeq.strategy_filter)
 
 
-@testing.case
-def case_factory_strategy_smoother_fixedpoint():
+def factory_strategy_smoother_fixedpoint():
     """Use the fixed point smoother strategy."""
     return Factory(strategy=probdiffeq.strategy_smoother_fixedpoint)
 
 
-@testing.case
-def case_factory_solver_solver():
+def factory_solver_solver():
     """Use the base solver."""
     return Factory(solver=probdiffeq.solver)
 
 
-@testing.case
-def case_factory_solver_mle():
+def factory_solver_mle():
     """Use the MLE solver."""
     return Factory(solver=probdiffeq.solver_mle)
 
 
-@testing.case
-def case_factory_solver_dynamic_without_relinearization():
+def factory_solver_dynamic_without_relinearization():
     """Use the dynamic solver without relinearization after calibration."""
     dynamic = func.partial(
         probdiffeq.solver_dynamic, re_linearize_after_calibration=False
@@ -105,8 +91,7 @@ def case_factory_solver_dynamic_without_relinearization():
     return Factory(solver=dynamic)
 
 
-@testing.case
-def case_factory_solver_dynamic_with_relinearization():
+def factory_solver_dynamic_with_relinearization():
     """Use the dynamic solver with relinearization after calibration."""
     dynamic = func.partial(
         probdiffeq.solver_dynamic, re_linearize_after_calibration=True
@@ -114,41 +99,39 @@ def case_factory_solver_dynamic_with_relinearization():
     return Factory(solver=dynamic)
 
 
-@testing.case
-def case_factory_constraint_ode_ts0():
+def factory_constraint_ode_ts0():
     """Use the TS0 ODE constraint."""
     return Factory(constraint=lambda ssm, ode: ssm.constraint_ode_ts0(ode))
 
 
-@testing.case
-def case_factory_constraint_ode_ts1():
+def factory_constraint_ode_ts1():
     """Use the TS1 ODE constraint."""
     return Factory(constraint=lambda ssm, ode: ssm.constraint_ode_ts1(ode))
 
 
-@testing.case
-@testing.parametrize("jacfun", [func.jacfwd, func.jacrev])
-def case_factory_jacobian_materialize(jacfun):
-    """Use a materialized Jacobian with the specified autodiff mode."""
-    return Factory(jacobian=probdiffeq.jacobian_materialize(jacfun=jacfun))
+def factory_jacobian_materialize_jacfwd():
+    """Use a materialized Jacobian in forward mode."""
+    return Factory(jacobian=probdiffeq.jacobian_materialize(jacfun=func.jacfwd))
 
 
-@testing.case
-def case_factory_jacobian_monte_carlo_fwd():
+def factory_jacobian_materialize_jacrev():
+    """Use a materialized Jacobian in reverse mode."""
+    return Factory(jacobian=probdiffeq.jacobian_materialize(jacfun=func.jacrev))
+
+
+def factory_jacobian_monte_carlo_fwd():
     """Use a Monte Carlo Jacobian in forward mode."""
     return Factory(jacobian=probdiffeq.jacobian_monte_carlo_fwd())
 
 
-@testing.case
-def case_factory_jacobian_monte_carlo_rev():
+def factory_jacobian_monte_carlo_rev():
     """Use a Monte Carlo Jacobian in reverse mode."""
     return Factory(jacobian=probdiffeq.jacobian_monte_carlo_rev())
 
 
-@testing.case
-def case_factory_constraint_residual_ts1(ivp):
+def factory_constraint_residual_ts1():
     """Use a residual based constraint in place of TS1."""
-    vf, _u0, (_t0, _t1) = ivp
+    vf, _u0, (_t0, _t1) = ode.ivp_lotka_volterra()
     vf = probdiffeq.ode(vf)
 
     # Always materialize to stabilise blockdiagonal/isotropic TS1
@@ -171,29 +154,25 @@ def case_factory_constraint_residual_ts1(ivp):
     return Factory(constraint=constraint_fn)
 
 
-@testing.case
-def case_factory_error_state_std_cached():
+def factory_error_state_std_cached():
     """Use state-std error with relinearization before the error step."""
     error = func.partial(probdiffeq.error_state_std, re_linearize_before_error=True)
     return Factory(error=error)
 
 
-@testing.case
-def case_factory_error_state_std_not_cached():
+def factory_error_state_std_not_cached():
     """Use state-std error without relinearization before the error step."""
     error = func.partial(probdiffeq.error_state_std, re_linearize_before_error=False)
     return Factory(error=error)
 
 
-@testing.case
-def case_factory_error_residual_std_cached():
+def factory_error_residual_std_cached():
     """Use residual-std error with relinearization before the error step."""
     error = func.partial(probdiffeq.error_residual_std, re_linearize_before_error=True)
     return Factory(error=error)
 
 
-@testing.case
-def case_factory_error_residual_std_not_cached():
+def factory_error_residual_std_not_cached():
     """Use residual-std error without relinearization before the error step."""
     error = func.partial(probdiffeq.error_residual_std, re_linearize_before_error=False)
     return Factory(error=error)
@@ -207,10 +186,34 @@ def case_factory_error_residual_std_not_cached():
         probdiffeq.state_space_model_blockdiag,
     ],
 )
-@testing.parametrize_with_cases("factory", ".", prefix="case_factory_")
-def test_output_matches_reference(ivp, ssm_factory, factory: Factory) -> None:
+@testing.parametrize(
+    "factory_fn",
+    [
+        factory_prior_wiener_integrated,
+        factory_prior_ioup,
+        factory_strategy_filter,
+        factory_strategy_smoother_fixedpoint,
+        factory_solver_solver,
+        factory_solver_mle,
+        factory_solver_dynamic_without_relinearization,
+        factory_solver_dynamic_with_relinearization,
+        factory_constraint_ode_ts0,
+        factory_constraint_ode_ts1,
+        factory_jacobian_materialize_jacfwd,
+        factory_jacobian_materialize_jacrev,
+        factory_jacobian_monte_carlo_fwd,
+        factory_jacobian_monte_carlo_rev,
+        factory_constraint_residual_ts1,
+        factory_error_state_std_cached,
+        factory_error_state_std_not_cached,
+        factory_error_residual_std_cached,
+        factory_error_residual_std_not_cached,
+    ],
+)
+def test_output_matches_reference(ssm_factory, factory_fn: Callable) -> None:
     """Assert that the adaptive save-at solver closely matches a high-accuracy reference solution."""
-    vf, u0, (t0, t1) = ivp
+    factory = factory_fn()
+    vf, u0, (t0, t1) = ode.ivp_lotka_volterra()
 
     vf = probdiffeq.ode(vf, jacobian=factory.jacobian)
     ssm = ssm_factory()

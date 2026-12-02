@@ -4,16 +4,7 @@ from probdiffeq import ivpsolve, probdiffeq
 from probdiffeq.backend import func, np, ode, testing, tree
 
 
-@testing.fixture(name="solution")
-@testing.parametrize(
-    "ssm_factory",
-    [
-        probdiffeq.state_space_model_isotropic,
-        probdiffeq.state_space_model_blockdiag,
-        probdiffeq.state_space_model_dense,
-    ],
-)
-def fixture_solution(ssm_factory):
+def solve_with_loss_and_data(ssm_factory):
     """Solve the Lotka-Volterra IVP and set up the timeseries LML loss and data."""
     vf, (u0,), (t0, t1) = ode.ivp_lotka_volterra()
 
@@ -43,9 +34,20 @@ def fixture_solution(ssm_factory):
     return sol, loss, data, std
 
 
-def test_lml_is_scalar_and_finite(solution) -> None:
+parametrize_ssm_factory = testing.parametrize(
+    "ssm_factory",
+    [
+        probdiffeq.state_space_model_isotropic,
+        probdiffeq.state_space_model_blockdiag,
+        probdiffeq.state_space_model_dense,
+    ],
+)
+
+
+@parametrize_ssm_factory
+def test_lml_is_scalar_and_finite(ssm_factory) -> None:
     """Assert that the timeseries LML is a finite scalar."""
-    sol, loss, data, std = solution
+    sol, loss, data, std = solve_with_loss_and_data(ssm_factory)
 
     lml = func.jit(loss)(data, posterior=sol.solution_full.posterior, std=std)
 
@@ -54,25 +56,27 @@ def test_lml_is_scalar_and_finite(solution) -> None:
     assert not np.isinf(lml)
 
 
-def test_that_function_raises_error_for_wrong_number_of_timesteps(solution) -> None:
+@parametrize_ssm_factory
+def test_that_function_raises_error_for_wrong_number_of_timesteps(ssm_factory) -> None:
     """Test that the log-marginal-likelihood function complains about the wrong shape.
 
     Specifically, about receiving fewer standard-deviations than data-points.
     """
-    sol, loss, data, std = solution
+    sol, loss, data, std = solve_with_loss_and_data(ssm_factory)
     std = tree.tree_map(lambda s: s[:-1], std)
 
     with testing.raises(ValueError, match="container differs"):
         _ = loss(data, posterior=sol.solution_full.posterior, std=std)
 
 
-def test_raises_error_if_terminal_values_were_intended(solution) -> None:
+@parametrize_ssm_factory
+def test_raises_error_if_terminal_values_were_intended(ssm_factory) -> None:
     """Test that the log-marginal-likelihood function complains when called incorrectly.
 
     Specifically, raise an error when calling log_marginal_likelihood even though
     log_marginal_likelihood_terminal_values was meant.
     """
-    sol, loss, data, std = solution
+    sol, loss, data, std = solve_with_loss_and_data(ssm_factory)
 
     # Call with marginals to pretend we're a filter
     with testing.raises(TypeError, match="datatype"):

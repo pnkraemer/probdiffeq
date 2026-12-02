@@ -30,9 +30,8 @@ cpu = [
     "jax[cpu]",
 ]
 test =[
-    "pytest < 9.0",  # pinned in June '26; revisit soon
+    "pytest",
     "pytest-xdist",
-    "pytest-cases < 3.10", # pinned in June '26; revisit soon
     "diffeqzoo",
     "diffrax",
     "equinox",

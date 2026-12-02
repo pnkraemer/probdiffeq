@@ -8,7 +8,28 @@ from probdiffeq.backend import func, ode, testing
 from probdiffeq.util import test_util
 
 
-@testing.fixture(name="solver_setup")
+def lotka_volterra_with_tcoeffs():
+    """Load the Lotka-Volterra IVP and compute its Taylor coefficients."""
+    vf, (u0,), (t0, t1) = ode.ivp_lotka_volterra()
+    vf = probdiffeq.ode(vf)
+    jetexpand = probdiffeq.jetexpand_ode_padded_scan(num=2)
+    tcoeffs, _ = jetexpand(vf, [u0], t=t0)
+    return vf, tcoeffs, (t0, t1)
+
+
+def solve_smoother_fixedinterval(ssm_factory):
+    """Solve adaptively with the fixed interval smoother using save-every-step."""
+    vf, tcoeffs, (t0, t1) = lotka_volterra_with_tcoeffs()
+    ssm = ssm_factory()
+    iwp = ssm.prior_wiener_integrated(tcoeffs)
+    ts0 = ssm.constraint_ode_ts0(vf)
+    strategy = probdiffeq.strategy_smoother_fixedinterval()
+    solver = probdiffeq.solver(strategy=strategy, constraint=ts0)
+    error = probdiffeq.error_residual_std(constraint=ts0)
+    solve = test_util.solve_adaptive_save_every_step(error=error, solver=solver)
+    return solve(iwp, t0=t0, t1=t1, dt0=0.1, atol=1e-3, rtol=1e-3)
+
+
 @testing.parametrize(
     "ssm_factory",
     [
@@ -17,44 +38,14 @@ from probdiffeq.util import test_util
         probdiffeq.state_space_model_blockdiag,
     ],
 )
-def fixture_solver_setup(ssm_factory):
-    """Set up the Lotka-Volterra IVP and jet expansion for the smoother equivalence tests."""
-    vf, (u0,), (t0, t1) = ode.ivp_lotka_volterra()
-    vf = probdiffeq.ode(vf)
-    jetexpand = probdiffeq.jetexpand_ode_padded_scan(num=2)
-    tcoeffs, _ = jetexpand(vf, [u0], t=t0)
-    return {
-        "vf": vf,
-        "tcoeffs": tcoeffs,
-        "t0": t0,
-        "t1": t1,
-        "ssm_factory": ssm_factory,
-    }
-
-
-@testing.fixture(name="solution_smoother")
-def fixture_solution_smoother(solver_setup):
-    """Solve adaptively with the fixed interval smoother using save-every-step."""
-    tcoeffs = solver_setup["tcoeffs"]
-    ssm = solver_setup["ssm_factory"]()
-    iwp = ssm.prior_wiener_integrated(tcoeffs)
-    ts0 = ssm.constraint_ode_ts0(solver_setup["vf"])
-    strategy = probdiffeq.strategy_smoother_fixedinterval()
-    solver = probdiffeq.solver(strategy=strategy, constraint=ts0)
-    error = probdiffeq.error_residual_std(constraint=ts0)
-    solve = test_util.solve_adaptive_save_every_step(error=error, solver=solver)
-    t0, t1 = solver_setup["t0"], solver_setup["t1"]
-    return solve(iwp, t0=t0, t1=t1, dt0=0.1, atol=1e-3, rtol=1e-3)
-
-
-def test_fixedpoint_smoother_equivalent_same_grid(
-    solver_setup, solution_smoother
-) -> None:
+def test_fixedpoint_smoother_equivalent_same_grid(ssm_factory) -> None:
     """Test that with save_at=smoother_solution.t, the results should be identical."""
-    tcoeffs = solver_setup["tcoeffs"]
-    ssm = solver_setup["ssm_factory"]()
+    solution_smoother = solve_smoother_fixedinterval(ssm_factory)
+
+    vf, tcoeffs, _ = lotka_volterra_with_tcoeffs()
+    ssm = ssm_factory()
     iwp = ssm.prior_wiener_integrated(tcoeffs)
-    ts0 = ssm.constraint_ode_ts0(solver_setup["vf"])
+    ts0 = ssm.constraint_ode_ts0(vf)
     strategy = probdiffeq.strategy_smoother_fixedpoint()
     solver = probdiffeq.solver(strategy=strategy, constraint=ts0)
     error = probdiffeq.error_residual_std(constraint=ts0)

@@ -4,16 +4,7 @@ from probdiffeq import ivpsolve, probdiffeq
 from probdiffeq.backend import func, np, ode, random, testing, tree
 
 
-@testing.fixture(name="solution")
-@testing.parametrize(
-    "ssm_factory",
-    [
-        probdiffeq.state_space_model_dense,
-        probdiffeq.state_space_model_isotropic,
-        probdiffeq.state_space_model_blockdiag,
-    ],
-)
-def fixture_solution(ssm_factory):
+def solve_lotka_volterra(ssm_factory):
     """Solve the Lotka-Volterra IVP with a fixed point smoother and return the solution."""
     vf, (u0,), (t0, t1) = ode.ivp_lotka_volterra()
 
@@ -33,9 +24,18 @@ def fixture_solution(ssm_factory):
     return func.jit(solve)(iwp, save_at=save_at, atol=1e-2, rtol=1e-2)
 
 
+@testing.parametrize(
+    "ssm_factory",
+    [
+        probdiffeq.state_space_model_dense,
+        probdiffeq.state_space_model_isotropic,
+        probdiffeq.state_space_model_blockdiag,
+    ],
+)
 @testing.parametrize("shape", [(), (2,), (2, 2)], ids=["()", "(n,)", "(n,n)"])
-def test_sample_shape(solution, shape) -> None:
+def test_sample_shape(ssm_factory, shape) -> None:
     """Assert that sampled trajectories have shape equal to the requested sample shape prepended to the state shape."""
+    solution = solve_lotka_volterra(ssm_factory)
     key = random.prng_key(seed=15)
     samples = solution.solution_full.posterior.sample(key, shape=shape)
 

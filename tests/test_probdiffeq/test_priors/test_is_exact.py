@@ -4,48 +4,49 @@ from probdiffeq import probdiffeq
 from probdiffeq.backend import func, linalg, np, testing
 
 
-@testing.case
-def case_ssm_dense():
-    """Construct a dense SSM."""
-    return probdiffeq.state_space_model_dense()
-
-
-@testing.case
-def case_ssm_isotropic():
-    """Construct an isotropic SSM."""
-    return probdiffeq.state_space_model_isotropic()
-
-
-@testing.case
-def case_ssm_blockdiag():
-    """Construct a blockdiagonal SSM."""
-    return probdiffeq.state_space_model_blockdiag()
-
-
-@testing.case
-@testing.parametrize_with_cases("ssm", cases=".", prefix="case_ssm_")
-def case_prior_iwp(ssm):
-    """Construct an integrated Wiener process."""
+def prior_iwp_dense():
+    """Construct an integrated Wiener process with a dense SSM."""
+    ssm = probdiffeq.state_space_model_dense()
     return ssm.prior_wiener_integrated
 
 
-@testing.case
-def case_prior_ioup():
+def prior_iwp_isotropic():
+    """Construct an integrated Wiener process with an isotropic SSM."""
+    ssm = probdiffeq.state_space_model_isotropic()
+    return ssm.prior_wiener_integrated
+
+
+def prior_iwp_blockdiag():
+    """Construct an integrated Wiener process with a blockdiagonal SSM."""
+    ssm = probdiffeq.state_space_model_blockdiag()
+    return ssm.prior_wiener_integrated
+
+
+def prior_ioup_dense():
     """Construct an integrated OU process."""
     ssm = probdiffeq.state_space_model_dense()
     return func.partial(ssm.prior_ornstein_uhlenbeck_integrated, lambda s: s)
 
 
-@testing.case
-def case_prior_matern():
+def prior_matern_dense():
     """Construct a Matern process."""
     ssm = probdiffeq.state_space_model_dense()
     return func.partial(ssm.prior_matern, 1.0)
 
 
-@testing.parametrize_with_cases("prior", cases=".", prefix="case_prior_")
-def test_is_exact_handles_plain_booleans(prior) -> None:
-    """Assert that exact initialisation zeros the std for known Taylor coefficients in the isotropic model."""
+@testing.parametrize(
+    "prior_factory",
+    [
+        prior_iwp_dense,
+        prior_iwp_isotropic,
+        prior_iwp_blockdiag,
+        prior_ioup_dense,
+        prior_matern_dense,
+    ],
+)
+def test_is_exact_handles_plain_booleans(prior_factory) -> None:
+    """Assert that all priors accept plain-boolean is_exact flags."""
+    prior = prior_factory()
     tcoeffs = [np.asarray([1.0, 2.0, 3.0]), np.asarray([1.0, 2.0, 3.0])]
 
     # All SSMs should handle plain booleans and promote them internally

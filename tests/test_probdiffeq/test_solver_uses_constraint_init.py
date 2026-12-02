@@ -4,35 +4,15 @@ from probdiffeq import ivpsolve, probdiffeq
 from probdiffeq.backend import func, np, ode, testing, tree
 
 
-@testing.fixture(name="ivp")
-def ivp_lotka_volterra():
-    """Return the Lotka-Volterra IVP tuple."""
-    return ode.ivp_lotka_volterra()
-
-
-def case_solver_standard():
-    """Use the base solver."""
-    return probdiffeq.solver
-
-
-def case_solver_mle():
-    """Use the MLE solver."""
-    return probdiffeq.solver_mle
-
-
-def case_solver_dynamic():
-    """Use the dynamic solver."""
-    return probdiffeq.solver_dynamic
-
-
 @testing.parametrize("derivatives", [1, 4])
 @testing.parametrize("ssm_factory", [probdiffeq.state_space_model_dense])
-@testing.parametrize_with_cases("solver_factory", cases=".", prefix="case_solver_")
-def test_output_matches_reference(
-    ivp, solver_factory, derivatives, ssm_factory
-) -> None:
+@testing.parametrize(
+    "solver_factory",
+    [probdiffeq.solver, probdiffeq.solver_mle, probdiffeq.solver_dynamic],
+)
+def test_output_matches_reference(solver_factory, derivatives, ssm_factory) -> None:
     """Assert that the solver uses the constraint init to set the first-step state accurately."""
-    vf, (u0,), (t0, t1) = ivp
+    vf, (u0,), (t0, t1) = ode.ivp_lotka_volterra()
 
     @probdiffeq.residual_velocity
     def residual(u, du, /, *, t):

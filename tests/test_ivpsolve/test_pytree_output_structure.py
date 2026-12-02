@@ -13,16 +13,7 @@ class Taylor(structs.NamedTuple):
     acceleration: Array
 
 
-@testing.fixture(name="pn_solution")
-@testing.parametrize(
-    "ssm_factory",
-    [
-        probdiffeq.state_space_model_dense,
-        probdiffeq.state_space_model_blockdiag,
-        probdiffeq.state_space_model_isotropic,
-    ],
-)
-def fixture_pn_solution(ssm_factory):
+def solve_with_taylor_pytree(ssm_factory):
     """Solve the Lotka-Volterra IVP with a custom Taylor pytree and return the solution."""
     vf, u0, (t0, t1) = ode.ivp_lotka_volterra()
 
@@ -43,7 +34,16 @@ def fixture_pn_solution(ssm_factory):
     return func.jit(solve)(iwp, save_at=save_at, atol=1e-2, rtol=1e-2)
 
 
-def test_u_mean_and_std_inherit_data_structure(pn_solution) -> None:
+@testing.parametrize(
+    "ssm_factory",
+    [
+        probdiffeq.state_space_model_dense,
+        probdiffeq.state_space_model_blockdiag,
+        probdiffeq.state_space_model_isotropic,
+    ],
+)
+def test_u_mean_and_std_inherit_data_structure(ssm_factory) -> None:
     """Assert that u.mean and u.std both inherit the custom Taylor pytree structure."""
+    pn_solution = solve_with_taylor_pytree(ssm_factory)
     assert isinstance(pn_solution.u.mean, Taylor)
     assert isinstance(pn_solution.u.std, Taylor)

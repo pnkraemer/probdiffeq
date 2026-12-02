@@ -1,24 +1,12 @@
-"""Test-utilities.
-
-In this file, we pick-and-mix functionality from pytest_cases and pytest.
-
-Some of the functionality provided by both libraries overlaps,
-and without bundling them here, choices between
-(e.g.) pytest.fixture and pytest_cases.fixture
-have been very inconsistent.
-This is not good for extendability of the test suite.
-"""
+"""Test-utilities."""
 
 import jax
 import jax.numpy as jnp
 import jax.tree
 import pytest
-import pytest_cases
 
-case = pytest_cases.case
 filterwarnings = pytest.mark.filterwarnings
 parametrize = pytest.mark.parametrize
-parametrize_with_cases = pytest_cases.parametrize_with_cases
 raises = pytest.raises
 warns = pytest.warns
 xfail = pytest.xfail
@@ -26,10 +14,6 @@ xfail = pytest.xfail
 
 def skip(reason):
     return pytest.skip(reason=reason)
-
-
-def fixture(name=None, scope="function"):
-    return pytest_cases.fixture(name=name, scope=scope)
 
 
 def marginals_allclose(
