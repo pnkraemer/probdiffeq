@@ -371,13 +371,13 @@ class solver_mle(ProbabilisticSolver):
             )
 
             u, posterior = self.strategy.apply_updates(prediction, updates=updates)
-            num_data = 1.0
+            num_data = np.asarray(1.0, dtype=output_scale_prior.dtype)
 
         else:
             u, posterior = u_pred, prediction
 
             output_scale_running = np.zeros_like(output_scale_prior)
-            num_data = 0.0
+            num_data = np.asarray(0.0, dtype=output_scale_prior.dtype)
 
         auxiliary = (cstate, output_scale_running, num_data)
 
@@ -454,7 +454,8 @@ class solver_mle(ProbabilisticSolver):
         #   See e.g. the "asymptotic underconfidence" derivations
         #   in https://arxiv.org/abs/2001.10965
         if self.correct_asymptotic_underconfidence:
-            output_scale = output_scale / np.sqrt(solution.num_steps[-1])
+            num_steps = np.asarray(solution.num_steps[-1], dtype=output_scale.dtype)
+            output_scale = output_scale / np.sqrt(num_steps)
 
         # Finalize the solution with the calibrated output scale
         estimate, posterior = self.strategy.finalize(

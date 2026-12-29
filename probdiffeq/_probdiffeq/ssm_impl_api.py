@@ -71,7 +71,8 @@ class AbstractLatentCond:
             return func.vmap(cls.from_linop_and_noise)(A, noise)
 
         d_out, d_in = A.shape
-        to_latent, to_observed = np.ones((d_in,)), np.ones((d_out,))
+        to_latent = np.ones((d_in,), dtype=A.dtype)
+        to_observed = np.ones((d_out,), dtype=A.dtype)
 
         return cls(A, noise=noise, to_latent=to_latent, to_observed=to_observed)
 

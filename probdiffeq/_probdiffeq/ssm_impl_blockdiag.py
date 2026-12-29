@@ -246,7 +246,7 @@ class BlockDiagNormal(ssm_impl_api.AbstractTreeNormal[BlockDiagTreeFlatten]):
 
         # Promote std into covariance matrix and apply damping
         num_coeffs = len(mean)
-        d = np.ones((num_coeffs,))
+        d = np.ones((num_coeffs,), dtype=loc_flat.dtype)
 
         cholesky = linalg.diagonal_matrix(d)
         cholesky_flat = scale_flat[..., None] * cholesky[None, ...]
@@ -322,7 +322,9 @@ class BlockDiagNormal(ssm_impl_api.AbstractTreeNormal[BlockDiagTreeFlatten]):
         mean = np.reshape(self.mean_flat.T, (-1,))
 
         *_, d, n = self.mean_flat.shape
-        cov_full = linalg.einsum("dnm,dt->ndmt", self._cov_dense(), np.eye(d))
+        cov_full = linalg.einsum(
+            "dnm,dt->ndmt", self._cov_dense(), np.eye(d, dtype=self.mean_flat.dtype)
+        )
         cov = cov_full.reshape((n * d, -1))
         return mean, cov
 
@@ -347,32 +349,37 @@ class BlockDiagNormal(ssm_impl_api.AbstractTreeNormal[BlockDiagTreeFlatten]):
             return func.vmap(BlockDiagNormal.sample_flat)(self, keys)
 
         d, _n, n = self.cholesky_flat.shape
-        base = random.normal(key, shape=(d, n))
+        base = random.normal(key, shape=(d, n), dtype=self.mean_flat.dtype)
         return self.mean_flat + np.einsum("...jk,...k->...j", self.cholesky_flat, base)
 
     def identity_conditional(self) -> BlockDiagLatentCond:
         (d, ndim) = self.mean_flat.shape
-        m0 = np.zeros((d, ndim))
-        c0 = np.zeros((d, ndim, ndim))
+        dtype = self.mean_flat.dtype
+        m0 = np.zeros((d, ndim), dtype=dtype)
+        c0 = np.zeros((d, ndim, ndim), dtype=dtype)
         noise = BlockDiagNormal(m0, c0, self.tree_flatten)
-        matrix = np.ones((d, 1, 1)) * np.eye(ndim, ndim)[None, ...]
+        matrix = (
+            np.ones((d, 1, 1), dtype=dtype) * np.eye(ndim, ndim, dtype=dtype)[None, ...]
+        )
         return BlockDiagLatentCond.from_linop_and_noise(matrix, noise)
 
     def prototype_output_scale_calibrated(self):
         single_flat, _ = tree.ravel_pytree(self.mean[0])
         # TODO: technically, these should be pytrees according
         # to the leaf structure, right?
-        return np.ones(single_flat.shape)
+        return np.ones(single_flat.shape, dtype=single_flat.dtype)
 
     def to_derivative(self, i, std):
         def select(a):
             return np.asarray([a[i]])
 
         (d, n) = self.mean_flat.shape
-        x = np.zeros((d, n))
+        dtype = self.mean_flat.dtype
+        x = np.zeros((d, n), dtype=dtype)
         linop = func.vmap(func.jacrev(select))(x)
 
         u_like = tree.tree_map(np.zeros_like, self.mean[0])
+        std = tree.tree_map(lambda s: np.asarray(s, dtype=dtype), std)
         noise = BlockDiagNormal.from_mean_and_std([u_like], [std])
         return BlockDiagLatentCond.from_linop_and_noise(linop, noise)
 
@@ -408,7 +415,8 @@ class BlockDiagWienerIntegrated(ssm_impl_api.AbstractPrior):
 
         # TODO: for scalar models, the base-output-scale should be a scalar?!
         #       In other words, the output scale shape should be identical to the leaf shape?
-        output_scale = np.asarray(output_scale)
+        dtype = self.a.dtype
+        output_scale = np.asarray(output_scale, dtype=dtype)
         if output_scale.shape != self.output_scale.shape:
             msg = "The output-scale has the wrong shape."
             msg += f" Expected: {output_scale.shape}."
@@ -420,15 +428,15 @@ class BlockDiagWienerIntegrated(ssm_impl_api.AbstractPrior):
         # Flatten the scale into something compatible with the flattened SSM
         (d,) = output_scale.shape
 
-        mean = np.ones((d, 1)) * self.q0[None, :]
+        mean = np.ones((d, 1), dtype=dtype) * self.q0[None, :]
         cholesky = (
             np.sqrt(np.abs(dt)) * output_scale[:, None, None] * self.q_sqrtm[None, :, :]
         )
         noise = BlockDiagNormal(mean, cholesky, self.tree_flatten)
 
-        A_batch = np.ones((d, 1, 1)) * self.a[None, :, :]
-        p = np.ones((d, 1)) * p[None, :]
-        p_inv = np.ones((d, 1)) * p_inv[None, :]
+        A_batch = np.ones((d, 1, 1), dtype=dtype) * self.a[None, :, :]
+        p = np.ones((d, 1), dtype=dtype) * p[None, :]
+        p_inv = np.ones((d, 1), dtype=dtype) * p_inv[None, :]
         return BlockDiagLatentCond(A_batch, noise, to_latent=p_inv, to_observed=p)
 
     @staticmethod
@@ -502,6 +510,7 @@ class state_space_model_blockdiag(ssm_impl_api.StateSpaceModel):
 
         # Construct the initial variable from the mean and std
         init = BlockDiagNormal.from_mean_and_std(tcoeffs_mean, tcoeffs_std)
+        dtype = init.mean_flat.dtype
 
         single_flat, single_unravel = tree.ravel_pytree(tcoeffs_mean[0])
         coeff_like = np.ones_like(single_flat)
@@ -518,7 +527,9 @@ class state_space_model_blockdiag(ssm_impl_api.StateSpaceModel):
                 msg += f" Received: {received_structure}."
                 raise TypeError(msg)
 
-            output_scale = tree.tree_map(np.asarray, output_scale)
+            output_scale = tree.tree_map(
+                lambda s: np.asarray(s, dtype=dtype), output_scale
+            )
 
             def shape_equal(A, B):
                 return tree.tree_map(lambda a, b: np.shape(a) == np.shape(b), A, B)
@@ -532,10 +543,10 @@ class state_space_model_blockdiag(ssm_impl_api.StateSpaceModel):
         output_scale, _ = tree.ravel_pytree(output_scale)
 
         num_derivatives = len(tcoeffs_mean) - 1
-        a, q_sqrtm = utilities.system_matrices_1d_iwp(num_derivatives)
-        q0 = np.zeros((num_derivatives + 1,))
+        a, q_sqrtm = utilities.system_matrices_1d_iwp(num_derivatives, dtype=dtype)
+        q0 = np.zeros((num_derivatives + 1,), dtype=dtype)
         tf = BlockDiagTreeFlatten.from_example(tcoeffs_mean)
-        precon_fun = utilities.preconditioner_taylor(num_derivatives)
+        precon_fun = utilities.preconditioner_taylor(num_derivatives, dtype=dtype)
         return BlockDiagWienerIntegrated(
             init,
             output_scale,
@@ -629,14 +640,18 @@ class state_space_model_blockdiag(ssm_impl_api.StateSpaceModel):
                 lambda a, b: a * np.ones(b.shape, dtype=bool), is_exact, tcoeffs_mean
             )
 
-            def std_init(s: Array) -> Array:
+            def std_init(s: Array, like: Array) -> Array:
                 if np.asarray(s).dtype != np.dtype(bool):
                     msg = "Boolean entries expected in `is_exact`."
                     msg += f" Received: dtype={np.dtype(s)}"
                     raise TypeError(msg)
-                return np.where(s, 0.0, inexact_eps)
+                return np.where(
+                    s,
+                    np.asarray(0.0, dtype=like.dtype),
+                    np.asarray(inexact_eps, dtype=like.dtype),
+                )
 
-            tcoeffs_std = tree.tree_map(std_init, is_exact_promoted)
+            tcoeffs_std = tree.tree_map(std_init, is_exact_promoted, tcoeffs_mean)
 
         return tcoeffs_std
 

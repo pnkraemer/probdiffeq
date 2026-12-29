@@ -190,18 +190,25 @@ class DenseNormal(ssm_impl_api.AbstractTreeNormal[DenseTreeFlatten]):
         return self.tree_flatten.unflatten_array(sample_flat)
 
     def sample_flat(self, key):
-        base = random.normal(key, shape=self.mean_flat.shape)
+        base = random.normal(
+            key, shape=self.mean_flat.shape, dtype=self.mean_flat.dtype
+        )
         return self.mean_flat + self.cholesky_flat @ base
 
     def identity_conditional(self) -> DenseLatentCond:
         (n,) = self.mean_flat.shape
-        A = np.eye(n)
-        noise = DenseNormal(np.zeros((n,)), np.zeros((n, n)), self.tree_flatten)
+        dtype = self.mean_flat.dtype
+        A = np.eye(n, dtype=dtype)
+        noise = DenseNormal(
+            np.zeros((n,), dtype=dtype),
+            np.zeros((n, n), dtype=dtype),
+            self.tree_flatten,
+        )
         return DenseLatentCond.from_linop_and_noise(A, noise)
 
     # TODO: move prototype_output_scale_calibrated to the prior?
     def prototype_output_scale_calibrated(self):
-        return np.ones(())
+        return np.ones((), dtype=self.mean_flat.dtype)
 
     def to_derivative(self, i, std):
         all_flat, all_unravel = tree.ravel_pytree(self.mean)
@@ -209,10 +216,11 @@ class DenseNormal(ssm_impl_api.AbstractTreeNormal[DenseTreeFlatten]):
         def select(a):
             return tree.ravel_pytree(all_unravel(a)[i])[0]
 
-        x = np.zeros(all_flat.shape)
+        x = np.zeros(all_flat.shape, dtype=all_flat.dtype)
         linop = func.jacfwd(select)(x)
 
         data_like = all_unravel(x)[0]
+        std = tree.tree_map(lambda s: np.asarray(s, dtype=all_flat.dtype), std)
         noise = DenseNormal.from_mean_and_std([data_like], [std])
         return DenseLatentCond.from_linop_and_noise(linop, noise)
 
@@ -345,7 +353,7 @@ class DenseWienerIntegrated(ssm_impl_api.AbstractPrior):
         self.precon_fun = precon_fun
 
     def transition(self, *, dt, output_scale):
-        output_scale = np.asarray(output_scale)
+        output_scale = np.asarray(output_scale, dtype=self.Q.dtype)
         if output_scale.shape != ():
             msg = "The output-scale has the wrong shape."
             msg += f" Expected: {()}."
@@ -403,7 +411,7 @@ class DenseExponential(ssm_impl_api.AbstractPrior):
         self.exp_gram = exp_gram
 
     def transition(self, *, dt: float, output_scale: Array):
-        output_scale = np.asarray(output_scale)
+        output_scale = np.asarray(output_scale, dtype=self.B.dtype)
         if output_scale.shape != ():
             msg = "The output-scale has the wrong shape."
             msg += f" Expected: {()}."
@@ -497,18 +505,19 @@ class state_space_model_dense(ssm_impl_api.StateSpaceModel):
 
         # Construct the initial variable from the mean and std
         init = DenseNormal.from_mean_and_std(tcoeffs_mean, tcoeffs_std)
+        dtype = init.mean_flat.dtype
         single_flat, single_unravel = tree.ravel_pytree(tcoeffs_mean[0])
         Lambda = self._process_base_scale(output_scale, single_flat, single_unravel)
 
         num_derivatives = len(tcoeffs_mean) - 1
         (d,) = single_flat.shape
-        a, q_sqrtm_1d = utilities.system_matrices_1d_iwp(num_derivatives)
-        eye_d = np.eye(d)
+        a, q_sqrtm_1d = utilities.system_matrices_1d_iwp(num_derivatives, dtype=dtype)
+        eye_d = np.eye(d, dtype=dtype)
         A = np.kron(a, eye_d)
         Q = np.kron(q_sqrtm_1d, Lambda)
-        q0 = np.zeros(((num_derivatives + 1) * d,))
+        q0 = np.zeros(((num_derivatives + 1) * d,), dtype=dtype)
         tf = DenseTreeFlatten.from_example(tcoeffs_mean)
-        precon_fun = utilities.preconditioner_taylor(num_derivatives)
+        precon_fun = utilities.preconditioner_taylor(num_derivatives, dtype=dtype)
         return DenseWienerIntegrated(
             init, Lambda, d=d, A=A, Q=Q, q0=q0, tree_flatten=tf, precon_fun=precon_fun
         )
@@ -594,19 +603,20 @@ class state_space_model_dense(ssm_impl_api.StateSpaceModel):
         bottom_block = func.jacfwd(vf_flat)(leaves_flat)
 
         # Construct the SDE matrices
+        dtype = init.mean_flat.dtype
         num_derivatives = len(tcoeffs_mean) - 1
         (d,) = single_flat.shape
-        eye_d = np.eye(d)
-        a = linalg.diagonal_matrix(np.ones((num_derivatives,)), k=1)
+        eye_d = np.eye(d, dtype=dtype)
+        a = linalg.diagonal_matrix(np.ones((num_derivatives,), dtype=dtype), k=1)
         A = np.kron(a, eye_d)
         A = A.at[-d:, :].set(bottom_block)
 
-        b = np.eye(num_derivatives + 1)[-1][:, None]
+        b = np.eye(num_derivatives + 1, dtype=dtype)[-1][:, None]
         B = np.kron(b, Lambda)
 
-        q0 = np.zeros((num_derivatives + 1) * d)
+        q0 = np.zeros((num_derivatives + 1) * d, dtype=dtype)
         tf = DenseTreeFlatten.from_example(tcoeffs_mean)
-        precon_fun = utilities.preconditioner_taylor(num_derivatives)
+        precon_fun = utilities.preconditioner_taylor(num_derivatives, dtype=dtype)
         dtype_str = str(B.dtype)
         pade_legendre = (
             gram_util.pade_and_legendre_9()
@@ -659,14 +669,18 @@ class state_space_model_dense(ssm_impl_api.StateSpaceModel):
                 lambda a, b: a * np.ones(b.shape, dtype=bool), is_exact, tcoeffs_mean
             )
 
-            def std_init(s: Array) -> Array:
+            def std_init(s: Array, like: Array) -> Array:
                 if np.asarray(s).dtype != np.dtype(bool):
                     msg = "Boolean entries expected in `is_exact`."
                     msg += f" Received: dtype={np.dtype(s)}"
                     raise TypeError(msg)
-                return np.where(s, 0.0, inexact_eps)
+                return np.where(
+                    s,
+                    np.asarray(0.0, dtype=like.dtype),
+                    np.asarray(inexact_eps, dtype=like.dtype),
+                )
 
-            tcoeffs_std = tree.tree_map(std_init, is_exact_promoted)
+            tcoeffs_std = tree.tree_map(std_init, is_exact_promoted, tcoeffs_mean)
 
         return tcoeffs_std
 
@@ -693,7 +707,9 @@ class state_space_model_dense(ssm_impl_api.StateSpaceModel):
             return linalg.diagonal_matrix(base_scale)
 
         # Otherwise, check the shape and turn the scale into a matrix
-        base_scale = tree.tree_map(np.asarray, base_scale)
+        base_scale = tree.tree_map(
+            lambda s: np.asarray(s, dtype=single_flat.dtype), base_scale
+        )
 
         def shape_equal(A, B):
             return tree.tree_map(lambda a, b: np.shape(a) == np.shape(b), A, B)

@@ -54,7 +54,7 @@ class InterpResult(Generic[S]):
     """
 
 
-def system_matrices_1d_iwp(num_derivatives):
+def system_matrices_1d_iwp(num_derivatives, *, dtype=None):
     """Construct the system matrices of the integrated Wiener process."""
     x = np.arange(0, num_derivatives + 1)
 
@@ -68,13 +68,19 @@ def system_matrices_1d_iwp(num_derivatives):
     scale = np.sign(linalg.diagonal(Q_1d))
     scale = np.where(scale == 0.0, 1.0, scale)
     Q_1d = Q_1d * scale[None, :]
+    if dtype is not None:
+        A_1d = np.asarray(A_1d, dtype=dtype)
+        Q_1d = np.asarray(Q_1d, dtype=dtype)
     return A_1d, Q_1d
 
 
-def preconditioner_taylor(num_derivatives):
+def preconditioner_taylor(num_derivatives, *, dtype=None):
     """Construct the diagonal preconditioner for Taylor-coefficient state-spaces."""
     powers = np.arange(num_derivatives, -1.0, step=-1.0)
     scales = np.factorial(powers)
+    if dtype is not None:
+        powers = np.asarray(powers, dtype=dtype)
+        scales = np.asarray(scales, dtype=dtype)
 
     def precon(dt):
         scaling_vector = np.power(dt, powers) / scales

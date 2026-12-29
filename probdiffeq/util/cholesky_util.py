@@ -64,7 +64,12 @@ def revert_conditional(R_X_F: Array, R_X: Array, R_YX: Array, *, solve_triu: Cal
         )
         raise ValueError(msg)
 
-    R = np.block([[R_YX, np.zeros((R_YX.shape[0], R_X.shape[1]))], [R_X_F, R_X]])
+    R = np.block(
+        [
+            [R_YX, np.zeros((R_YX.shape[0], R_X.shape[1]), dtype=R_YX.dtype)],
+            [R_X_F, R_X],
+        ]
+    )
     R = triu_via_qr(R)
 
     # ~R_{Y}

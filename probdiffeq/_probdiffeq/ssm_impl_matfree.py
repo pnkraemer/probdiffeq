@@ -53,7 +53,7 @@ class MatfreeLinopResidualConstraint(Linop):
         return Avec_nd.T, jvp
 
     def vecmat_flat(self, w, *, jvp_cached):
-        v = np.ones((self.n_in * self.d_in,))
+        v = np.ones((self.n_in * self.d_in,), dtype=self.x.dtype)
         vecmat = func.linear_transpose(
             lambda s: self.matvec_flat(s, jvp_cached=jvp_cached)[0], v
         )
@@ -140,7 +140,7 @@ class MatfreeLinopLstSq(Linop):
 
         # TODO: let users control the tol?
         tol = 10 * np.finfo_eps(vec.dtype)
-        damp = self.linop_constraint.damp
+        damp = np.asarray(self.linop_constraint.damp, dtype=vec.dtype)
         lstsq_sol = linalg.lstsq_lsmr(vecmat, vec, x0=x0_flat, damp=damp, tol=tol)
         Av = materialized_matvec_dn(self.cholesky_x, lstsq_sol)
         return Av, jvp_cached

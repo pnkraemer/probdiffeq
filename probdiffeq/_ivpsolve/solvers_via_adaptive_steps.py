@@ -34,7 +34,18 @@ def solve_adaptive_terminal_values(
     def solve(
         u: T, /, *, t0, t1, atol, rtol, dt0=0.1, eps=1e-8, damp=0.0
     ) -> solver_protocols.Solution[T]:
-        save_at = np.asarray([t0, t1])
+        t0_weak = not isinstance(t0, Array) or getattr(t0, "weak_type", False)
+        t1_weak = not isinstance(t1, Array) or getattr(t1, "weak_type", False)
+        if t0_weak and t1_weak:
+            float_dtypes = [
+                leaf.dtype
+                for leaf in tree.tree_leaves(u)
+                if isinstance(leaf, Array) and np.issubdtype(leaf.dtype, np.floating)
+            ]
+            dtype = np.result_type(*float_dtypes) if float_dtypes else None
+            save_at = np.asarray([t0, t1], dtype=dtype)
+        else:
+            save_at = np.asarray([t0, t1])
         solution = solve_save_at(
             u, save_at=save_at, atol=atol, rtol=rtol, dt0=dt0, eps=eps, damp=damp
         )
@@ -214,6 +225,8 @@ class RejectionLoop:
 
     def init(self, state_solver, dt) -> TimeStepState:
         """Initialise the adaptive solver state."""
+        dtype = state_solver.t.dtype if isinstance(state_solver.t, Array) else None
+        dt = np.asarray(dt, dtype=dtype)
         state_control = self.control.init(dt)
         state_error = self.error.init_error()
         return TimeStepState(
@@ -270,9 +283,8 @@ class RejectionLoop:
         def _ones_like(pytree):
             return tree.tree_map(np.ones_like, pytree)
 
-        acceptance_factor_init = (
-            0.9  # must be less than 1.0 to enter the while loop on the first iteration
-        )
+        # must be less than 1.0 to enter the while loop on the first iteration
+        acceptance_factor_init = np.asarray(0.9, dtype=s0.dt.dtype)
         return _RejectionLoopState(
             acceptance_factor_proposed=acceptance_factor_init,
             dt=s0.dt,

@@ -154,7 +154,8 @@ class IsotropicNormal(ssm_impl_api.AbstractTreeNormal[IsotropicTreeFlatten]):
             return tree.tree_structure(s) == tree.tree_structure(mean[0])
 
         leaves, structure = tree.tree_flatten_depth_one(mean)
-        leaves_ = [np.asarray(damp) for _ in leaves]
+        dtype = tree.ravel_pytree(leaves[0])[0].dtype
+        leaves_ = [np.asarray(damp, dtype=dtype) for _ in leaves]
         std = tree.tree_unflatten(structure, leaves_)
         return IsotropicNormal.from_mean_and_std(mean, std)
 
@@ -240,7 +241,7 @@ class IsotropicNormal(ssm_impl_api.AbstractTreeNormal[IsotropicTreeFlatten]):
             return func.vmap(IsotropicNormal.to_multivariate_normal)(self)
 
         _n, d = self.mean_flat.shape
-        eye_d = np.eye(d)
+        eye_d = np.eye(d, dtype=self.mean_flat.dtype)
 
         cov = self.cholesky_flat @ self.cholesky_flat.T
         cov_full = linalg.einsum("nm,dt->ndmt", cov, eye_d)
@@ -254,26 +255,29 @@ class IsotropicNormal(ssm_impl_api.AbstractTreeNormal[IsotropicTreeFlatten]):
 
     def sample_flat(self, key):
         n, _n = self.cholesky_flat.shape
-        base = random.normal(key, shape=(n,))
+        base = random.normal(key, shape=(n,), dtype=self.mean_flat.dtype)
         return self.mean_flat + (self.cholesky_flat @ base)[:, None]
 
     def identity_conditional(self) -> IsotropicLatentCond:
         num, d = self.mean_flat.shape
-        m0 = np.zeros((num, d))
-        c0 = np.zeros((num, num))
+        dtype = self.mean_flat.dtype
+        m0 = np.zeros((num, d), dtype=dtype)
+        c0 = np.zeros((num, num), dtype=dtype)
         noise = IsotropicNormal(m0, c0, self.tree_flatten)
-        matrix = np.eye(num)
+        matrix = np.eye(num, dtype=dtype)
         return IsotropicLatentCond.from_linop_and_noise(matrix, noise)
 
     def prototype_output_scale_calibrated(self):
-        return np.ones(())
+        return np.ones((), dtype=self.mean_flat.dtype)
 
     def to_derivative(self, i, std):
         ndim, _d = self.mean_flat.shape
-        m = np.zeros((ndim,))
+        dtype = self.mean_flat.dtype
+        m = np.zeros((ndim,), dtype=dtype)
         linop = func.jacfwd(lambda s: np.asarray([s[i]]))(m)
 
         u_like = tree.tree_map(np.zeros_like, self.mean[0])
+        std = np.asarray(std, dtype=dtype)
         noise = IsotropicNormal.from_mean_and_std([u_like], [std])
         return IsotropicLatentCond.from_linop_and_noise(linop, noise)
 
@@ -365,7 +369,7 @@ class IsotropicWienerIntegrated(ssm_impl_api.AbstractPrior):
         self.precon_fun = precon_fun
 
     def transition(self, dt, output_scale: Array = 1.0):
-        output_scale = np.asarray(output_scale)
+        output_scale = np.asarray(output_scale, dtype=self.q_sqrtm.dtype)
         if output_scale.shape != ():
             msg = "The base-scale has the wrong shape."
             msg += f" Expected: {()}."
@@ -448,9 +452,10 @@ class state_space_model_isotropic(ssm_impl_api.StateSpaceModel):
 
         # Construct the initial variable from the mean and std
         init = IsotropicNormal.from_mean_and_std(tcoeffs_mean, tcoeffs_std)
+        dtype = init.mean_flat.dtype
 
         if output_scale is None:
-            output_scale = np.ones(())
+            output_scale = np.ones((), dtype=dtype)
         else:
             if tree.tree_structure(output_scale) != tree.tree_structure(1.0):
                 msg = "The 'base_scale' argument has an unexpected PyTree structure."
@@ -458,7 +463,7 @@ class state_space_model_isotropic(ssm_impl_api.StateSpaceModel):
                 msg += f" Received: {tree.tree_structure(output_scale)}."
                 raise TypeError(msg)
 
-            output_scale = np.asarray(output_scale)
+            output_scale = np.asarray(output_scale, dtype=dtype)
             if output_scale.shape != ():
                 msg = "The base-scale has the wrong shape."
                 msg += f" Expected: {()}."
@@ -467,10 +472,10 @@ class state_space_model_isotropic(ssm_impl_api.StateSpaceModel):
 
         num_derivatives = len(tcoeffs_mean) - 1
         (d,) = tree.ravel_pytree(tcoeffs_mean[0])[0].shape
-        A, q_sqrtm = utilities.system_matrices_1d_iwp(num_derivatives)
-        q0 = np.zeros((num_derivatives + 1, d))
+        A, q_sqrtm = utilities.system_matrices_1d_iwp(num_derivatives, dtype=dtype)
+        q0 = np.zeros((num_derivatives + 1, d), dtype=dtype)
         tf = IsotropicTreeFlatten.from_example(tcoeffs_mean)
-        precon_fun = utilities.preconditioner_taylor(num_derivatives)
+        precon_fun = utilities.preconditioner_taylor(num_derivatives, dtype=dtype)
         return IsotropicWienerIntegrated(
             init,
             output_scale,
@@ -519,7 +524,10 @@ class state_space_model_isotropic(ssm_impl_api.StateSpaceModel):
     def _tcoeffs_standard_deviation(self, tcoeffs_mean, /, *, is_exact, inexact_eps):
 
         leaves, structure = tree.tree_flatten_depth_one(tcoeffs_mean)
-        std_template = tree.tree_unflatten(structure, [np.zeros(()) for _ in leaves])
+        dtype = tree.ravel_pytree(leaves[0])[0].dtype
+        std_template = tree.tree_unflatten(
+            structure, [np.zeros((), dtype=dtype) for _ in leaves]
+        )
 
         def shape_equal(A, B):
             return tree.tree_map(lambda a, b: np.shape(a) == np.shape(b), A, B)
@@ -548,7 +556,11 @@ class state_space_model_isotropic(ssm_impl_api.StateSpaceModel):
                     msg = "Boolean entries expected in `is_exact`."
                     msg += f" Received: dtype={np.dtype(s)}"
                     raise TypeError(msg)
-                return np.where(s, 0.0, inexact_eps)
+                return np.where(
+                    s,
+                    np.asarray(0.0, dtype=dtype),
+                    np.asarray(inexact_eps, dtype=dtype),
+                )
 
             tcoeffs_std = tree.tree_map(std_init, is_exact)
         return tcoeffs_std
