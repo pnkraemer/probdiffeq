@@ -40,8 +40,7 @@ class control_proportional_integral(Control[float]):
         self.exponent_proportional = exponent_proportional
 
     def init(self, dt: float, /) -> float:
-        del dt
-        return 1.0
+        return np.ones_like(dt)
 
     def apply(self, dt: float, error_norm_inv_prev: float, /, *, error_power):
         # Equivalent: error_power = error_norm ** (-1.0 / error_contraction_rate)

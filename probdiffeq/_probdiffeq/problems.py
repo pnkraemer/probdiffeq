@@ -579,6 +579,12 @@ def args_autonomous_and_jet_compatible(taylor_series, /, *, num_tcoeffs_in_args,
     # Add the "t" variables (t, 1, 0, ..., 0) to the primals and series
     # to make the signature autonomous
     primals = [*primals_u, t]
-    series_t = [1.0, *[0.0 for _ in range(len(series_u[0]) - 1)]]
+    if isinstance(t, Array) and not getattr(t, "weak_type", False):
+        series_t = [
+            np.ones_like(t),
+            *[np.zeros_like(t) for _ in range(len(series_u[0]) - 1)],
+        ]
+    else:
+        series_t = [1.0, *[0.0 for _ in range(len(series_u[0]) - 1)]]
     series = [*series_u, series_t]
     return primals, series

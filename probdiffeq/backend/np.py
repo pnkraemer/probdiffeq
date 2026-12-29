@@ -249,6 +249,17 @@ def dtype(arr_or_dtype, /):
     return jnp.dtype(arr_or_dtype)
 
 
+floating = jnp.floating
+
+
+def issubdtype(arg1, arg2, /):
+    return jnp.issubdtype(arg1, arg2)
+
+
+def result_type(*args):
+    return jnp.result_type(*args)
+
+
 @jax.custom_jvp
 def hypot(x1, x2, /):
     return jnp.hypot(x1, x2)
